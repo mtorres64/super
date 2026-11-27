@@ -517,7 +517,7 @@ const SalesReportsView = ({
       {(() => {
         if (!creditNotes || creditNotes.length === 0) return null;
         return (
-          <div className="sticky top-0 h-screen flex flex-col pt-2 pb-6">
+          <div className="mt-6 flex flex-col" style={{ maxHeight: '80vh' }}>
             <div className="flex items-center gap-2 p-4">
               <FileText className="w-5 h-5 text-amber-600" />
               <h3 className="text-lg font-semibold text-gray-900">
