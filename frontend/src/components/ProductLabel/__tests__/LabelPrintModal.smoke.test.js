@@ -56,3 +56,12 @@ test('groups labels into fixed-width rows so a row never splits across pages', (
   expect(rows[0].querySelectorAll('.product-label').length).toBe(4);
   expect(rows[2].querySelectorAll('.product-label').length).toBe(4);
 });
+
+test('toggling "mostrar líneas de corte" adds/removes the grid-line class', () => {
+  render(<LabelPrintModal productos={[productos[0]]} onClose={() => {}} />);
+  const firstLabel = printArea().querySelector('.product-label');
+  expect(firstLabel.classList.contains('product-label--lineas')).toBe(true);
+
+  screen.getByLabelText('Mostrar líneas de corte').click();
+  expect(printArea().querySelector('.product-label').classList.contains('product-label--lineas')).toBe(false);
+});

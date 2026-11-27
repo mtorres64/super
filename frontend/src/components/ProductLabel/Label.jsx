@@ -4,12 +4,12 @@ import { getLabelSize } from './labelSizes';
 
 const formatPrecio = (precio) => `$${Number(precio || 0).toFixed(2)}`;
 
-const Label = ({ producto, sizeId, mostrarPrecio, mostrarCodigoBarras, nombreFontSize, precioFontSize }) => {
+const Label = ({ producto, sizeId, mostrarPrecio, mostrarCodigoBarras, nombreFontSize, precioFontSize, mostrarLineasCorte }) => {
   const size = getLabelSize(sizeId);
 
   return (
     <div
-      className="product-label"
+      className={`product-label${mostrarLineasCorte ? ' product-label--lineas' : ''}`}
       style={{
         width: `${size.widthMm}mm`,
         height: `${size.heightMm}mm`,

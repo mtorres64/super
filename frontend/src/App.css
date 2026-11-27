@@ -2566,7 +2566,6 @@ html.dark .modal-sticky-bottom {
 .product-label-sheet {
   display: flex;
   flex-direction: column;
-  gap: 2mm;
 }
 
 /* Cada fila es un bloque propio (no un item de flex-wrap): los navegadores
@@ -2575,7 +2574,6 @@ html.dark .modal-sticky-bottom {
    hacía que las etiquetas quedaran cortadas entre hojas al imprimir. */
 .product-label-row {
   display: flex;
-  gap: 2mm;
   break-inside: avoid;
   page-break-inside: avoid;
 }
@@ -2591,29 +2589,16 @@ html.dark .modal-sticky-bottom {
   background-color: #fff;
   color: #000;
   text-align: center;
-  /* Marcas de corte en cada esquina en vez de un borde punteado: un borde
-     dashed calcula el patrón de guiones de cada lado por separado y casi
-     nunca coincide justo en la esquina (se ve "cortado"/desalineado). */
-  background-image:
-    linear-gradient(#9ca3af, #9ca3af), linear-gradient(#9ca3af, #9ca3af),
-    linear-gradient(#9ca3af, #9ca3af), linear-gradient(#9ca3af, #9ca3af),
-    linear-gradient(#9ca3af, #9ca3af), linear-gradient(#9ca3af, #9ca3af),
-    linear-gradient(#9ca3af, #9ca3af), linear-gradient(#9ca3af, #9ca3af);
-  background-size:
-    2mm 1px, 1px 2mm,
-    2mm 1px, 1px 2mm,
-    2mm 1px, 1px 2mm,
-    2mm 1px, 1px 2mm;
-  background-position:
-    top left, top left,
-    top right, top right,
-    bottom right, bottom right,
-    bottom left, bottom left;
-  background-repeat: no-repeat;
   /* Si una fila de etiquetas queda justo en el borde de la hoja, que la
      empuje entera a la página siguiente en vez de cortarla por la mitad. */
   break-inside: avoid;
   page-break-inside: avoid;
+}
+
+/* Líneas de corte: sin gap entre etiquetas, un borde en cada una arma una
+   cuadrícula continua para cortar con tijera/trincheta sobre hoja lisa. */
+.product-label--lineas {
+  border: 1px solid #9ca3af;
 }
 
 .product-label-categoria {
