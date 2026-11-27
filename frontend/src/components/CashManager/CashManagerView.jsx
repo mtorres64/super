@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useRef, useState, useLayoutEffect } from 'react';
 import { Link } from 'react-router-dom';
 import Pagination from '../Pagination';
 import {
@@ -60,6 +60,19 @@ const CashManagerView = ({
   closeAdminCloseModal,
   adminCloseSession,
 }) => {
+  const filtrosRef = useRef(null);
+  const [filtrosHeight, setFiltrosHeight] = useState(0);
+
+  useLayoutEffect(() => {
+    const el = filtrosRef.current;
+    if (!el) return;
+    const update = () => setFiltrosHeight(el.offsetHeight);
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [user?.rol]);
+
   if (loading) {
     return (
       <div className="p-6">
@@ -291,7 +304,7 @@ const CashManagerView = ({
           </div>
 
           {/* Filtros */}
-          <div className="bg-white rounded-lg shadow p-4 mb-4">
+          <div ref={filtrosRef} className="bg-white rounded-lg shadow p-4 mb-4 sticky top-0 z-10">
             <div className="flex items-center gap-4 flex-wrap">
               <div className="flex items-center gap-2">
                 <Filter className="w-4 h-4 text-gray-500" />
@@ -324,21 +337,24 @@ const CashManagerView = ({
             </div>
           ) : (
             <div className="bg-white rounded-lg shadow overflow-hidden">
-              <div className="overflow-x-auto">
-                <table className="min-w-full divide-y divide-gray-200 text-sm">
+              <div className="overflow-x-auto overflow-y-visible">
+                <table
+                  className="min-w-full divide-y divide-gray-200 text-sm table-sticky-head"
+                  style={{ '--sticky-offset': `${filtrosHeight}px` }}
+                >
                   <thead className="bg-gray-50">
                     <tr>
-                      <th className="px-4 py-3 text-left font-medium text-gray-500 uppercase tracking-wider">Cajero</th>
-                      <th className="px-4 py-3 text-left font-medium text-gray-500 uppercase tracking-wider">Sucursal</th>
-                      <th className="px-4 py-3 text-left font-medium text-gray-500 uppercase tracking-wider">Estado</th>
-                      <th className="px-4 py-3 text-left font-medium text-gray-500 uppercase tracking-wider">Apertura</th>
-                      <th className="px-4 py-3 text-left font-medium text-gray-500 uppercase tracking-wider">Cierre</th>
-                      <th className="px-4 py-3 text-right font-medium text-gray-500 uppercase tracking-wider">M. Inicial</th>
-                      <th className="px-4 py-3 text-right font-medium text-gray-500 uppercase tracking-wider">Ventas</th>
-                      <th className="px-4 py-3 text-right font-medium text-gray-500 uppercase tracking-wider">Retiros</th>
-                      <th className="px-4 py-3 text-right font-medium text-gray-500 uppercase tracking-wider">M. Final</th>
-                      <th className="px-4 py-3 text-right font-medium text-gray-500 uppercase tracking-wider">Diferencia</th>
-                      <th className="px-4 py-3 text-right font-medium text-gray-500 uppercase tracking-wider">Acciones</th>
+                      <th className="px-4 py-3 text-left font-medium text-gray-500 uppercase tracking-wider bg-gray-50">Cajero</th>
+                      <th className="px-4 py-3 text-left font-medium text-gray-500 uppercase tracking-wider bg-gray-50">Sucursal</th>
+                      <th className="px-4 py-3 text-left font-medium text-gray-500 uppercase tracking-wider bg-gray-50">Estado</th>
+                      <th className="px-4 py-3 text-left font-medium text-gray-500 uppercase tracking-wider bg-gray-50">Apertura</th>
+                      <th className="px-4 py-3 text-left font-medium text-gray-500 uppercase tracking-wider bg-gray-50">Cierre</th>
+                      <th className="px-4 py-3 text-right font-medium text-gray-500 uppercase tracking-wider bg-gray-50">M. Inicial</th>
+                      <th className="px-4 py-3 text-right font-medium text-gray-500 uppercase tracking-wider bg-gray-50">Ventas</th>
+                      <th className="px-4 py-3 text-right font-medium text-gray-500 uppercase tracking-wider bg-gray-50">Retiros</th>
+                      <th className="px-4 py-3 text-right font-medium text-gray-500 uppercase tracking-wider bg-gray-50">M. Final</th>
+                      <th className="px-4 py-3 text-right font-medium text-gray-500 uppercase tracking-wider bg-gray-50">Diferencia</th>
+                      <th className="px-4 py-3 text-right font-medium text-gray-500 uppercase tracking-wider bg-gray-50">Acciones</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-gray-100">
@@ -411,14 +427,16 @@ const CashManagerView = ({
                   </tbody>
                 </table>
               </div>
-              <Pagination
-                currentPage={historyPage}
-                totalPages={historyTotalPages}
-                totalItems={historyTotal}
-                itemsPerPage={historyPerPage}
-                onPageChange={onHistoryPageChange}
-                itemName="sesiones"
-              />
+              <div className="sticky bottom-0 z-10">
+                <Pagination
+                  currentPage={historyPage}
+                  totalPages={historyTotalPages}
+                  totalItems={historyTotal}
+                  itemsPerPage={historyPerPage}
+                  onPageChange={onHistoryPageChange}
+                  itemName="sesiones"
+                />
+              </div>
             </div>
           )}
         </div>
