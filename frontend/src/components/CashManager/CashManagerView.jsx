@@ -284,14 +284,14 @@ const CashManagerView = ({
 
       {/* Historial de cajas — solo admin */}
       {user?.rol === 'admin' && (
-        <div className="sticky top-0 h-screen flex flex-col bg-gray-50 pt-8 pb-6">
+        <div className="sticky top-0 h-screen flex flex-col pt-8 pb-6">
           <div className="flex items-center mb-4">
             <History className="w-5 h-5 text-gray-600 mr-2" />
             <h2 className="text-xl font-semibold text-gray-900">Historial de Cajas</h2>
           </div>
 
           {/* Filtros */}
-          <div className="bg-white rounded-lg shadow p-4 mb-4">
+          <div className="p-4 mb-4">
             <div className="flex items-center gap-4 flex-wrap">
               <div className="flex items-center gap-2">
                 <Filter className="w-4 h-4 text-gray-500" />
