@@ -4,7 +4,7 @@ import { getLabelSize } from './labelSizes';
 
 const formatPrecio = (precio) => `$${Number(precio || 0).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
-const Label = ({ producto, sizeId, mostrarPrecio, mostrarCodigoBarras, nombreFontSize, precioFontSize, mostrarLineasCorte }) => {
+const Label = ({ producto, sizeId, mostrarPrecio, mostrarCodigoBarras, nombreFontSize, precioFontSize, mostrarLineasCorte, precioColor }) => {
   const size = getLabelSize(sizeId);
 
   return (
@@ -30,7 +30,13 @@ const Label = ({ producto, sizeId, mostrarPrecio, mostrarCodigoBarras, nombreFon
         {producto.nombre}
       </div>
       {mostrarPrecio && (
-        <div className="product-label-precio" style={{ fontSize: precioFontSize ?? size.precioFontSize }}>
+        <div
+          className="product-label-precio"
+          style={{
+            fontSize: precioFontSize ?? size.precioFontSize,
+            color: precioColor ? 'var(--primary)' : '#000',
+          }}
+        >
           {formatPrecio(producto.precio)}
         </div>
       )}

@@ -65,3 +65,8 @@ test('toggling "mostrar líneas de corte" adds/removes the grid-line class', () 
   screen.getByLabelText('Mostrar líneas de corte').click();
   expect(printArea().querySelector('.product-label').classList.contains('product-label--lineas')).toBe(false);
 });
+
+test('"precio en color" checkbox defaults off (precio en negro)', () => {
+  render(<LabelPrintModal productos={[productos[0]]} onClose={() => {}} />);
+  expect(screen.getByLabelText('Precio en color (si no, blanco y negro)').checked).toBe(false);
+});

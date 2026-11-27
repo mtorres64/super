@@ -88,6 +88,7 @@ const LabelPrintModal = ({ productos, onClose }) => {
   const [mostrarPrecio, setMostrarPrecio] = useState(true);
   const [mostrarCodigoBarras, setMostrarCodigoBarras] = useState(true);
   const [mostrarLineasCorte, setMostrarLineasCorte] = useState(true);
+  const [precioColor, setPrecioColor] = useState(false);
   const [cantidades, setCantidades] = useState(() => Object.fromEntries(productos.map(p => [p.id, 1])));
   const [nombreFontSize, setNombreFontSize] = useState(() => getLabelSize(sizeId).nombreFontSize);
   const [precioFontSize, setPrecioFontSize] = useState(() => getLabelSize(sizeId).precioFontSize);
@@ -140,6 +141,7 @@ const LabelPrintModal = ({ productos, onClose }) => {
           nombreFontSize={nombreFontSize}
           precioFontSize={precioFontSize}
           mostrarLineasCorte={mostrarLineasCorte}
+          precioColor={precioColor}
         />
       ))}
     </div>
@@ -223,6 +225,15 @@ const LabelPrintModal = ({ productos, onClose }) => {
                 onChange={e => setMostrarLineasCorte(e.target.checked)}
               />
               Mostrar líneas de corte
+            </label>
+            <label className="flex items-center gap-2 text-sm text-gray-700 cursor-pointer">
+              <input
+                type="checkbox"
+                className="rounded border-gray-300 text-green-600 focus:ring-green-500"
+                checked={precioColor}
+                onChange={e => setPrecioColor(e.target.checked)}
+              />
+              Precio en color (si no, blanco y negro)
             </label>
 
             {productos.length === 1 ? (
