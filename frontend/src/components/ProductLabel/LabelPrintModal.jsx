@@ -105,6 +105,21 @@ const LabelPrintModal = ({ productos, onClose }) => {
     Array.from({ length: cantidades[p.id] ?? 1 }, (_, i) => ({ ...p, _copyKey: `${p.id}-${i}` }))
   );
 
+  // Agrupadas en filas fijas (en vez de flex-wrap) para que "break-inside: avoid"
+  // funcione de forma confiable al imprimir: los navegadores suelen ignorar ese
+  // corte en los items de un contenedor flex, pero sí lo respetan en una fila
+  // que es un bloque propio.
+  const GAP_MM = 2;
+  const PAGE_CONTENT_WIDTH_MM = 190; // A4 (210mm) menos 10mm de margen a cada lado
+  const selectedSize = getLabelSize(sizeId);
+  const perRow = Math.max(1, Math.floor(
+    (PAGE_CONTENT_WIDTH_MM + GAP_MM) / (selectedSize.widthMm + GAP_MM)
+  ));
+  const filas = [];
+  for (let i = 0; i < itemsAImprimir.length; i += perRow) {
+    filas.push(itemsAImprimir.slice(i, i + perRow));
+  }
+
   return (
     <div className="modal-overlay" onClick={onClose}>
       <div
@@ -220,16 +235,20 @@ const LabelPrintModal = ({ productos, onClose }) => {
           <div className="bg-gray-100 border border-gray-200 rounded-lg p-4 overflow-auto">
             <div className="product-label-page">
               <div id="label-print-area" className="product-label-sheet">
-                {itemsAImprimir.map(p => (
-                  <Label
-                    key={p._copyKey}
-                    producto={p}
-                    sizeId={sizeId}
-                    mostrarPrecio={mostrarPrecio}
-                    mostrarCodigoBarras={mostrarCodigoBarras}
-                    nombreFontSize={nombreFontSize}
-                    precioFontSize={precioFontSize}
-                  />
+                {filas.map((fila, i) => (
+                  <div key={i} className="product-label-row">
+                    {fila.map(p => (
+                      <Label
+                        key={p._copyKey}
+                        producto={p}
+                        sizeId={sizeId}
+                        mostrarPrecio={mostrarPrecio}
+                        mostrarCodigoBarras={mostrarCodigoBarras}
+                        nombreFontSize={nombreFontSize}
+                        precioFontSize={precioFontSize}
+                      />
+                    ))}
+                  </div>
                 ))}
               </div>
             </div>

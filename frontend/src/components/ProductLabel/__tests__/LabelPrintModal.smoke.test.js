@@ -45,3 +45,14 @@ test('changing the name/price font size inputs updates the printed label', () =>
   expect(nombreEl.style.fontSize).toBe('40px');
   expect(precioEl.style.fontSize).toBe('50px');
 });
+
+test('groups labels into fixed-width rows so a row never splits across pages', () => {
+  render(<LabelPrintModal productos={[productos[0]]} onClose={() => {}} />);
+  fireEvent.change(screen.getByLabelText('Cantidad de copias'), { target: { value: '12' } });
+
+  // Tamaño "mediano" (45mm) en una hoja A4 (190mm de ancho útil) entran 4 por fila.
+  const rows = printArea().querySelectorAll('.product-label-row');
+  expect(rows.length).toBe(3);
+  expect(rows[0].querySelectorAll('.product-label').length).toBe(4);
+  expect(rows[2].querySelectorAll('.product-label').length).toBe(4);
+});

@@ -2565,8 +2565,19 @@ html.dark .modal-sticky-bottom {
 
 .product-label-sheet {
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
   gap: 2mm;
+}
+
+/* Cada fila es un bloque propio (no un item de flex-wrap): los navegadores
+   respetan break-inside/page-break-inside de forma mucho más confiable en
+   un bloque simple que en los items de un contenedor flex, que es lo que
+   hacía que las etiquetas quedaran cortadas entre hojas al imprimir. */
+.product-label-row {
+  display: flex;
+  gap: 2mm;
+  break-inside: avoid;
+  page-break-inside: avoid;
 }
 
 .product-label {
