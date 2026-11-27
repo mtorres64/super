@@ -4,6 +4,7 @@ import { X, Printer, ChevronDown } from 'lucide-react';
 import Label from './Label';
 import LabelThumbnail from './LabelThumbnail';
 import { LABEL_SIZES, getLabelSize } from './labelSizes';
+import useModalClose from '../../useModalClose';
 
 const SizeDropdown = ({ sizeId, mostrarPrecio, mostrarCodigoBarras, onSelect }) => {
   const [open, setOpen] = useState(false);
@@ -82,12 +83,18 @@ const SizeDropdown = ({ sizeId, mostrarPrecio, mostrarCodigoBarras, onSelect }) 
 };
 
 const LabelPrintModal = ({ productos, onClose }) => {
+  const [closing, handleClose] = useModalClose(onClose);
   const [sizeId, setSizeId] = useState('mediano');
   const [mostrarPrecio, setMostrarPrecio] = useState(true);
   const [mostrarCodigoBarras, setMostrarCodigoBarras] = useState(true);
   const [cantidades, setCantidades] = useState(() => Object.fromEntries(productos.map(p => [p.id, 1])));
   const [nombreFontSize, setNombreFontSize] = useState(() => getLabelSize(sizeId).nombreFontSize);
   const [precioFontSize, setPrecioFontSize] = useState(() => getLabelSize(sizeId).precioFontSize);
+
+  useEffect(() => {
+    document.body.classList.add('printing-labels');
+    return () => document.body.classList.remove('printing-labels');
+  }, []);
 
   const handleSizeChange = (newSizeId) => {
     setSizeId(newSizeId);
@@ -120,18 +127,33 @@ const LabelPrintModal = ({ productos, onClose }) => {
     filas.push(itemsAImprimir.slice(i, i + perRow));
   }
 
+  const renderFilas = () => filas.map((fila, i) => (
+    <div key={i} className="product-label-row">
+      {fila.map(p => (
+        <Label
+          key={p._copyKey}
+          producto={p}
+          sizeId={sizeId}
+          mostrarPrecio={mostrarPrecio}
+          mostrarCodigoBarras={mostrarCodigoBarras}
+          nombreFontSize={nombreFontSize}
+          precioFontSize={precioFontSize}
+        />
+      ))}
+    </div>
+  ));
+
   return (
-    <div className="modal-overlay" onClick={onClose}>
+    <div className={`modal-overlay${closing ? ' closing' : ''}`}>
       <div
-        className="modal-content modal-content-bounce"
+        className={`modal-content modal-content-bounce${closing ? ' closing' : ''}`}
         style={{ maxWidth: '1200px', width: '95vw', maxHeight: '90vh', display: 'flex', flexDirection: 'column' }}
-        onClick={e => e.stopPropagation()}
       >
         <div className="modal-header">
           <h3 className="modal-title">
             Imprimir etiqueta{itemsAImprimir.length !== 1 ? 's' : ''} ({itemsAImprimir.length})
           </h3>
-          <button onClick={onClose} className="modal-close">
+          <button onClick={handleClose} className="modal-close">
             <X className="w-5 h-5" />
           </button>
         </div>
@@ -229,32 +251,31 @@ const LabelPrintModal = ({ productos, onClose }) => {
               <Printer className="w-4 h-4" />
               Imprimir
             </button>
+            <p className="text-xs text-gray-400 text-center">
+              La vista previa simula una hoja A4 (210×297mm)
+            </p>
           </div>
 
-          {/* Vista previa / área de impresión */}
+          {/* Vista previa en pantalla (puramente visual) */}
           <div className="bg-gray-100 border border-gray-200 rounded-lg p-4 overflow-auto">
             <div className="product-label-page">
-              <div id="label-print-area" className="product-label-sheet">
-                {filas.map((fila, i) => (
-                  <div key={i} className="product-label-row">
-                    {fila.map(p => (
-                      <Label
-                        key={p._copyKey}
-                        producto={p}
-                        sizeId={sizeId}
-                        mostrarPrecio={mostrarPrecio}
-                        mostrarCodigoBarras={mostrarCodigoBarras}
-                        nombreFontSize={nombreFontSize}
-                        precioFontSize={precioFontSize}
-                      />
-                    ))}
-                  </div>
-                ))}
+              <div className="product-label-sheet">
+                {renderFilas()}
               </div>
             </div>
           </div>
         </div>
       </div>
+
+      {/* Área real de impresión: un portal directo a <body>, sin ancestros con
+          overflow/position que le compliquen al navegador paginar el A4 en
+          varias hojas (es lo que hacía que algunas filas quedaran cortadas). */}
+      {createPortal(
+        <div id="label-print-area" className="label-print-root">
+          {renderFilas()}
+        </div>,
+        document.body
+      )}
     </div>
   );
 };

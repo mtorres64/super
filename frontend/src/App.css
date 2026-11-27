@@ -2662,26 +2662,30 @@ html.dark .modal-sticky-bottom {
   transform-origin: top left;
 }
 
+/* Portal de impresión de etiquetas: un hijo directo de <body>, sin ningún
+   ancestro con overflow/position que le complique al navegador paginar un
+   A4 de varias hojas (con position:absolute algunas filas quedaban cortadas
+   entre una hoja y la siguiente). Oculto en pantalla, solo se muestra al
+   imprimir. */
+.label-print-root {
+  display: none;
+}
+
 @media print {
   @page {
     size: A4;
     margin: 10mm;
   }
 
-  body * {
-    visibility: hidden;
+  /* Oculta todo lo demás (incluida la app entera) sin sacarlo del flujo
+     con visibility, para no dejar un hueco en blanco antes de las
+     etiquetas: acá directamente se saca del layout con display:none. */
+  body.printing-labels > *:not(.label-print-root) {
+    display: none !important;
   }
 
-  #label-print-area,
-  #label-print-area * {
-    visibility: visible;
-  }
-
-  #label-print-area {
-    position: absolute;
-    left: 0;
-    top: 0;
-    width: 100%;
+  .label-print-root {
+    display: block;
   }
 }
 
