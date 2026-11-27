@@ -345,8 +345,8 @@ const SalesReportsView = ({
       )}
 
       {/* Tabla de ventas */}
-      <div className="table-container">
-        <div className="flex justify-between items-center p-4 border-b border-gray-200">
+      <div className="sticky top-0 h-screen flex flex-col pt-2 pb-6">
+        <div className="flex justify-between items-center p-4">
           <h3 className="text-lg font-semibold text-gray-900">
             Historial de Ventas ({totalCount})
             {branchFilter !== 'all' && (
@@ -363,13 +363,15 @@ const SalesReportsView = ({
           />
         </div>
 
-        {pagedSales.length === 0 ? (
-          <div className="text-center py-12">
-            <ShoppingBag className="w-12 h-12 text-gray-300 mx-auto mb-4" />
-            <p className="text-gray-500">No hay ventas en el periodo seleccionado</p>
-          </div>
-        ) : (
-          <table className="table">
+        <div className="table-container flex-1 min-h-0 flex flex-col">
+          <div className="overflow-y-auto flex-1 min-h-0">
+            {pagedSales.length === 0 ? (
+              <div className="text-center py-12">
+                <ShoppingBag className="w-12 h-12 text-gray-300 mx-auto mb-4" />
+                <p className="text-gray-500">No hay ventas en el periodo seleccionado</p>
+              </div>
+            ) : (
+          <table className="table table-sticky-head">
             <thead>
               <tr>
                 <th onClick={() => requestSort('numero_factura')} className="cursor-pointer select-none hover:bg-gray-50">Factura <SortIcon columnKey="numero_factura" sortConfig={sortConfig} /></th>
@@ -498,30 +500,33 @@ const SalesReportsView = ({
               ))}
             </tbody>
           </table>
-        )}
-
-        <Pagination
-          currentPage={page}
-          totalPages={totalPages}
-          totalItems={totalCount}
-          itemsPerPage={itemsPerPage}
-          onPageChange={onSetPage}
-          itemName="ventas"
-        />
+            )}
+          </div>
+          <Pagination
+            currentPage={page}
+            totalPages={totalPages}
+            totalItems={totalCount}
+            itemsPerPage={itemsPerPage}
+            onPageChange={onSetPage}
+            itemName="ventas"
+          />
+        </div>
       </div>
 
       {/* Notas de Crédito — ya vienen acotadas del backend a las ventas del rango filtrado */}
       {(() => {
         if (!creditNotes || creditNotes.length === 0) return null;
         return (
-          <div className="table-container mt-6">
-            <div className="flex items-center gap-2 p-4 border-b border-gray-200">
+          <div className="sticky top-0 h-screen flex flex-col pt-2 pb-6">
+            <div className="flex items-center gap-2 p-4">
               <FileText className="w-5 h-5 text-amber-600" />
               <h3 className="text-lg font-semibold text-gray-900">
                 Notas de Crédito ({creditNotes.length})
               </h3>
             </div>
-            <table className="table">
+            <div className="table-container flex-1 min-h-0 flex flex-col">
+              <div className="overflow-y-auto flex-1 min-h-0">
+            <table className="table table-sticky-head">
               <thead>
                 <tr>
                   <th>N° Nota de Crédito</th>
@@ -604,6 +609,8 @@ const SalesReportsView = ({
                 ))}
               </tbody>
             </table>
+              </div>
+            </div>
           </div>
         );
       })()}
