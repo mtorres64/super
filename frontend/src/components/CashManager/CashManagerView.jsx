@@ -284,8 +284,8 @@ const CashManagerView = ({
 
       {/* Historial de cajas — solo admin */}
       {user?.rol === 'admin' && (
-        <div className="mt-8 flex flex-col" style={{ maxHeight: '65vh' }}>
-          <div className="flex items-center mb-4">
+        <div className="mt-8 sticky top-0 h-screen flex flex-col bg-gray-50 pb-6">
+          <div className="flex items-center mb-4 pt-2">
             <History className="w-5 h-5 text-gray-600 mr-2" />
             <h2 className="text-xl font-semibold text-gray-900">Historial de Cajas</h2>
           </div>
