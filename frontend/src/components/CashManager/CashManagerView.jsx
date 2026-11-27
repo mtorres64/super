@@ -336,15 +336,14 @@ const CashManagerView = ({
               No hay sesiones de caja registradas.
             </div>
           ) : (
-            <div className="bg-white rounded-lg shadow overflow-hidden">
-              <div className="overflow-x-auto overflow-y-visible">
+            <div className="bg-white rounded-lg shadow">
                 <table
                   className="min-w-full divide-y divide-gray-200 text-sm table-sticky-head"
                   style={{ '--sticky-offset': `${filtrosHeight}px` }}
                 >
                   <thead className="bg-gray-50">
                     <tr>
-                      <th className="px-4 py-3 text-left font-medium text-gray-500 uppercase tracking-wider bg-gray-50">Cajero</th>
+                      <th className="px-4 py-3 text-left font-medium text-gray-500 uppercase tracking-wider bg-gray-50 rounded-tl-lg">Cajero</th>
                       <th className="px-4 py-3 text-left font-medium text-gray-500 uppercase tracking-wider bg-gray-50">Sucursal</th>
                       <th className="px-4 py-3 text-left font-medium text-gray-500 uppercase tracking-wider bg-gray-50">Estado</th>
                       <th className="px-4 py-3 text-left font-medium text-gray-500 uppercase tracking-wider bg-gray-50">Apertura</th>
@@ -354,7 +353,7 @@ const CashManagerView = ({
                       <th className="px-4 py-3 text-right font-medium text-gray-500 uppercase tracking-wider bg-gray-50">Retiros</th>
                       <th className="px-4 py-3 text-right font-medium text-gray-500 uppercase tracking-wider bg-gray-50">M. Final</th>
                       <th className="px-4 py-3 text-right font-medium text-gray-500 uppercase tracking-wider bg-gray-50">Diferencia</th>
-                      <th className="px-4 py-3 text-right font-medium text-gray-500 uppercase tracking-wider bg-gray-50">Acciones</th>
+                      <th className="px-4 py-3 text-right font-medium text-gray-500 uppercase tracking-wider bg-gray-50 rounded-tr-lg">Acciones</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-gray-100">
@@ -426,7 +425,6 @@ const CashManagerView = ({
                     })}
                   </tbody>
                 </table>
-              </div>
               <div className="sticky bottom-0 z-10">
                 <Pagination
                   currentPage={historyPage}
