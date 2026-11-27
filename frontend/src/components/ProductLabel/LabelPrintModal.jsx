@@ -133,7 +133,7 @@ const LabelPrintModal = ({ productos, onClose }) => {
 
             <div className="grid grid-cols-2 gap-2">
               <div className="form-group mb-0">
-                <label className="form-label" htmlFor="label-print-font-nombre">Tamaño nombre</label>
+                <label className="form-label" htmlFor="label-print-font-nombre">Nombre</label>
                 <input
                   id="label-print-font-nombre"
                   type="number"
@@ -145,7 +145,7 @@ const LabelPrintModal = ({ productos, onClose }) => {
                 />
               </div>
               <div className="form-group mb-0">
-                <label className="form-label" htmlFor="label-print-font-precio">Tamaño precio</label>
+                <label className="form-label" htmlFor="label-print-font-precio">Precio</label>
                 <input
                   id="label-print-font-precio"
                   type="number"
