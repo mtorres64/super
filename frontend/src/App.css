@@ -2599,6 +2599,10 @@ html.dark .modal-sticky-bottom {
     bottom right, bottom right,
     bottom left, bottom left;
   background-repeat: no-repeat;
+  /* Si una fila de etiquetas queda justo en el borde de la hoja, que la
+     empuje entera a la página siguiente en vez de cortarla por la mitad. */
+  break-inside: avoid;
+  page-break-inside: avoid;
 }
 
 .product-label-categoria {
