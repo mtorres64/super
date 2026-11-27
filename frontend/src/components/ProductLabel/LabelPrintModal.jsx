@@ -1,26 +1,101 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { X, Printer, ChevronDown } from 'lucide-react';
 import Label from './Label';
 import LabelThumbnail from './LabelThumbnail';
 import { LABEL_SIZES, getLabelSize } from './labelSizes';
 
+const SizeDropdown = ({ sizeId, mostrarPrecio, mostrarCodigoBarras, onSelect }) => {
+  const [open, setOpen] = useState(false);
+  const [pos, setPos] = useState(null);
+  const triggerRef = useRef(null);
+  const listRef = useRef(null);
+  const selectedSize = getLabelSize(sizeId);
+
+  const toggleOpen = () => {
+    if (!open && triggerRef.current) {
+      const rect = triggerRef.current.getBoundingClientRect();
+      setPos({
+        top: rect.bottom + 4,
+        left: rect.left,
+        width: rect.width,
+        maxHeight: Math.max(160, window.innerHeight - rect.bottom - 16),
+      });
+    }
+    setOpen(prev => !prev);
+  };
+
+  useEffect(() => {
+    if (!open) return;
+    const close = () => setOpen(false);
+    const handleOutsideClick = (e) => {
+      if (triggerRef.current?.contains(e.target) || listRef.current?.contains(e.target)) return;
+      setOpen(false);
+    };
+    window.addEventListener('scroll', close, true);
+    window.addEventListener('resize', close);
+    document.addEventListener('mousedown', handleOutsideClick);
+    return () => {
+      window.removeEventListener('scroll', close, true);
+      window.removeEventListener('resize', close);
+      document.removeEventListener('mousedown', handleOutsideClick);
+    };
+  }, [open]);
+
+  return (
+    <div className="form-group mb-0" style={{ position: 'relative' }}>
+      <label className="form-label">Tamaño</label>
+      <button
+        ref={triggerRef}
+        type="button"
+        className="form-select flex items-center justify-between gap-2 w-full"
+        onClick={(e) => { e.stopPropagation(); toggleOpen(); }}
+      >
+        <span className="flex items-center gap-2">
+          <LabelThumbnail sizeId={sizeId} mostrarPrecio={mostrarPrecio} mostrarCodigoBarras={mostrarCodigoBarras} />
+          {selectedSize.nombre}
+        </span>
+        <ChevronDown className="w-4 h-4 text-gray-400 flex-shrink-0" />
+      </button>
+      {open && pos && createPortal(
+        <div
+          ref={listRef}
+          className="bg-white border border-gray-200 rounded-lg shadow-lg overflow-y-auto"
+          style={{ position: 'fixed', top: pos.top, left: pos.left, width: pos.width, maxHeight: pos.maxHeight, zIndex: 1000 }}
+        >
+          {LABEL_SIZES.map(s => (
+            <button
+              key={s.id}
+              type="button"
+              onClick={() => { onSelect(s.id); setOpen(false); }}
+              className={`flex items-center gap-2 w-full px-2 py-1.5 text-sm text-left hover:bg-gray-50 ${s.id === sizeId ? 'bg-green-50 text-green-700 font-semibold' : 'text-gray-700'}`}
+            >
+              <LabelThumbnail sizeId={s.id} mostrarPrecio={mostrarPrecio} mostrarCodigoBarras={mostrarCodigoBarras} />
+              {s.nombre}
+            </button>
+          ))}
+        </div>,
+        document.body
+      )}
+    </div>
+  );
+};
+
 const LabelPrintModal = ({ productos, onClose }) => {
   const [sizeId, setSizeId] = useState('mediano');
   const [mostrarPrecio, setMostrarPrecio] = useState(true);
   const [mostrarCodigoBarras, setMostrarCodigoBarras] = useState(true);
-  const [showSizeDropdown, setShowSizeDropdown] = useState(false);
 
   const handlePrint = () => window.print();
-  const selectedSize = getLabelSize(sizeId);
 
   return (
     <div className="modal-overlay" onClick={onClose}>
       <div
         className="modal-content modal-content-bounce"
         style={{ maxWidth: '900px', width: '95vw', maxHeight: '90vh', display: 'flex', flexDirection: 'column' }}
-        onClick={() => setShowSizeDropdown(false)}
+        onClick={e => e.stopPropagation()}
       >
-        <div className="modal-header" onClick={e => e.stopPropagation()}>
+        <div className="modal-header">
           <h3 className="modal-title">
             Imprimir etiqueta{productos.length !== 1 ? 's' : ''} ({productos.length})
           </h3>
@@ -29,39 +104,16 @@ const LabelPrintModal = ({ productos, onClose }) => {
           </button>
         </div>
 
-        <div className="overflow-y-auto flex-1 pr-1" onClick={e => e.stopPropagation()}>
+        <div className="overflow-y-auto flex-1 pr-1">
           <div className="grid grid-cols-1 md:grid-cols-[220px_1fr] gap-5 pb-1">
             {/* Opciones */}
             <div className="space-y-4">
-              <div className="form-group mb-0" style={{ position: 'relative' }}>
-                <label className="form-label">Tamaño</label>
-                <button
-                  type="button"
-                  className="form-select flex items-center justify-between gap-2 w-full"
-                  onClick={() => setShowSizeDropdown(prev => !prev)}
-                >
-                  <span className="flex items-center gap-2">
-                    <LabelThumbnail sizeId={sizeId} mostrarPrecio={mostrarPrecio} mostrarCodigoBarras={mostrarCodigoBarras} />
-                    {selectedSize.nombre}
-                  </span>
-                  <ChevronDown className="w-4 h-4 text-gray-400 flex-shrink-0" />
-                </button>
-                {showSizeDropdown && (
-                  <div className="absolute left-0 right-0 mt-1 bg-white border border-gray-200 rounded-lg shadow-lg z-20 max-h-80 overflow-y-auto">
-                    {LABEL_SIZES.map(s => (
-                      <button
-                        key={s.id}
-                        type="button"
-                        onClick={() => { setSizeId(s.id); setShowSizeDropdown(false); }}
-                        className={`flex items-center gap-2 w-full px-2 py-1.5 text-sm text-left hover:bg-gray-50 ${s.id === sizeId ? 'bg-green-50 text-green-700 font-semibold' : 'text-gray-700'}`}
-                      >
-                        <LabelThumbnail sizeId={s.id} mostrarPrecio={mostrarPrecio} mostrarCodigoBarras={mostrarCodigoBarras} />
-                        {s.nombre}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
+              <SizeDropdown
+                sizeId={sizeId}
+                mostrarPrecio={mostrarPrecio}
+                mostrarCodigoBarras={mostrarCodigoBarras}
+                onSelect={setSizeId}
+              />
               <label className="flex items-center gap-2 text-sm text-gray-700 cursor-pointer">
                 <input
                   type="checkbox"
