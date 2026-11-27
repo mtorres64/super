@@ -85,8 +85,16 @@ const LabelPrintModal = ({ productos, onClose }) => {
   const [sizeId, setSizeId] = useState('mediano');
   const [mostrarPrecio, setMostrarPrecio] = useState(true);
   const [mostrarCodigoBarras, setMostrarCodigoBarras] = useState(true);
+  const [cantidades, setCantidades] = useState(() => Object.fromEntries(productos.map(p => [p.id, 1])));
 
   const handlePrint = () => window.print();
+  const setCantidad = (id, value) => {
+    const n = Math.max(1, parseInt(value, 10) || 1);
+    setCantidades(prev => ({ ...prev, [id]: n }));
+  };
+  const itemsAImprimir = productos.flatMap(p =>
+    Array.from({ length: cantidades[p.id] ?? 1 }, (_, i) => ({ ...p, _copyKey: `${p.id}-${i}` }))
+  );
 
   return (
     <div className="modal-overlay" onClick={onClose}>
@@ -97,7 +105,7 @@ const LabelPrintModal = ({ productos, onClose }) => {
       >
         <div className="modal-header">
           <h3 className="modal-title">
-            Imprimir etiqueta{productos.length !== 1 ? 's' : ''} ({productos.length})
+            Imprimir etiqueta{itemsAImprimir.length !== 1 ? 's' : ''} ({itemsAImprimir.length})
           </h3>
           <button onClick={onClose} className="modal-close">
             <X className="w-5 h-5" />
@@ -132,6 +140,40 @@ const LabelPrintModal = ({ productos, onClose }) => {
                 />
                 Mostrar código de barras
               </label>
+
+              {productos.length === 1 ? (
+                <div className="form-group mb-0">
+                  <label className="form-label" htmlFor="label-print-cantidad">Cantidad de copias</label>
+                  <input
+                    id="label-print-cantidad"
+                    type="number"
+                    min={1}
+                    className="form-input"
+                    value={cantidades[productos[0].id] ?? 1}
+                    onChange={e => setCantidad(productos[0].id, e.target.value)}
+                  />
+                </div>
+              ) : (
+                <div className="form-group mb-0">
+                  <label className="form-label">Cantidad por producto</label>
+                  <div className="border border-gray-200 rounded-lg divide-y divide-gray-100 max-h-48 overflow-y-auto">
+                    {productos.map(p => (
+                      <div key={p.id} className="flex items-center justify-between gap-2 px-2 py-1.5 text-sm">
+                        <span className="truncate text-gray-700">{p.nombre}</span>
+                        <input
+                          type="number"
+                          min={1}
+                          className="form-input"
+                          style={{ width: 64, padding: '0.25rem 0.5rem' }}
+                          value={cantidades[p.id] ?? 1}
+                          onChange={e => setCantidad(p.id, e.target.value)}
+                        />
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               <button onClick={handlePrint} className="btn btn-primary w-full">
                 <Printer className="w-4 h-4" />
                 Imprimir
@@ -141,9 +183,9 @@ const LabelPrintModal = ({ productos, onClose }) => {
             {/* Vista previa / área de impresión */}
             <div className="bg-gray-50 border border-gray-200 rounded-lg p-4 overflow-auto">
               <div id="label-print-area" className="product-label-sheet">
-                {productos.map(p => (
+                {itemsAImprimir.map(p => (
                   <Label
-                    key={p.id}
+                    key={p._copyKey}
                     producto={p}
                     sizeId={sizeId}
                     mostrarPrecio={mostrarPrecio}

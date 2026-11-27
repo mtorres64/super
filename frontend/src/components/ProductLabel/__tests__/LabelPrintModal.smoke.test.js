@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within, fireEvent } from '@testing-library/react';
 import LabelPrintModal from '../LabelPrintModal';
 
 const productos = [
@@ -7,17 +7,29 @@ const productos = [
   { id: '2', nombre: 'GALLETITAS SURTIDAS', categoria_nombre: 'SNACKS', codigo_barras: '7790310985137', precio: 570 },
 ];
 
+const printArea = () => document.querySelector('#label-print-area');
+
 test('renders labels with name, price and barcode for each product', () => {
   render(<LabelPrintModal productos={productos} onClose={() => {}} />);
-  expect(screen.getByText('ACEITE FINCA EL LAZO X900CC')).toBeInTheDocument();
-  expect(screen.getByText('GALLETITAS SURTIDAS')).toBeInTheDocument();
-  expect(screen.getByText('$2150.00')).toBeInTheDocument();
-  expect(document.querySelectorAll('#label-print-area svg').length).toBe(2);
+  const area = within(printArea());
+  expect(area.getByText('ACEITE FINCA EL LAZO X900CC')).toBeInTheDocument();
+  expect(area.getByText('GALLETITAS SURTIDAS')).toBeInTheDocument();
+  expect(area.getByText('$2150.00')).toBeInTheDocument();
+  expect(printArea().querySelectorAll('svg').length).toBe(2);
 });
 
 test('toggling "mostrar precio" off hides the price', () => {
   render(<LabelPrintModal productos={productos} onClose={() => {}} />);
-  expect(screen.getByText('$2150.00')).toBeInTheDocument();
+  expect(within(printArea()).getByText('$2150.00')).toBeInTheDocument();
   screen.getByLabelText('Mostrar precio').click();
-  expect(screen.queryByText('$2150.00')).not.toBeInTheDocument();
+  expect(within(printArea()).queryByText('$2150.00')).not.toBeInTheDocument();
+});
+
+test('setting a quantity prints that many copies of the product', () => {
+  render(<LabelPrintModal productos={[productos[0]]} onClose={() => {}} />);
+  expect(printArea().querySelectorAll('svg').length).toBe(1);
+  const cantidadInput = screen.getByLabelText('Cantidad de copias');
+  fireEvent.change(cantidadInput, { target: { value: '12' } });
+  expect(printArea().querySelectorAll('svg').length).toBe(12);
+  expect(screen.getByText('Imprimir etiquetas (12)')).toBeInTheDocument();
 });
