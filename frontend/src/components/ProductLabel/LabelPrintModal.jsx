@@ -121,117 +121,116 @@ const LabelPrintModal = ({ productos, onClose }) => {
           </button>
         </div>
 
-        <div className="overflow-y-auto flex-1 pr-1">
-          <div className="grid grid-cols-1 md:grid-cols-[220px_1fr] gap-5 pb-1">
-            {/* Opciones */}
-            <div className="space-y-4">
-              <SizeDropdown
-                sizeId={sizeId}
-                mostrarPrecio={mostrarPrecio}
-                mostrarCodigoBarras={mostrarCodigoBarras}
-                onSelect={handleSizeChange}
-              />
+        <div className="grid grid-cols-1 md:grid-cols-[220px_1fr] gap-5 flex-1 min-h-0">
+          {/* Opciones */}
+          <div className="space-y-4 overflow-y-auto pr-1">
+            <SizeDropdown
+              sizeId={sizeId}
+              mostrarPrecio={mostrarPrecio}
+              mostrarCodigoBarras={mostrarCodigoBarras}
+              onSelect={handleSizeChange}
+            />
 
-              <div className="grid grid-cols-2 gap-2">
-                <div className="form-group mb-0">
-                  <label className="form-label" htmlFor="label-print-font-nombre">Tamaño nombre</label>
-                  <input
-                    id="label-print-font-nombre"
-                    type="number"
-                    min={5}
-                    max={60}
-                    className="form-input"
-                    value={nombreFontSize}
-                    onChange={e => setNombreFontSize(Math.max(5, parseInt(e.target.value, 10) || 5))}
-                  />
-                </div>
-                <div className="form-group mb-0">
-                  <label className="form-label" htmlFor="label-print-font-precio">Tamaño precio</label>
-                  <input
-                    id="label-print-font-precio"
-                    type="number"
-                    min={5}
-                    max={60}
-                    className="form-input"
-                    value={precioFontSize}
-                    onChange={e => setPrecioFontSize(Math.max(5, parseInt(e.target.value, 10) || 5))}
-                  />
-                </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div className="form-group mb-0">
+                <label className="form-label" htmlFor="label-print-font-nombre">Tamaño nombre</label>
+                <input
+                  id="label-print-font-nombre"
+                  type="number"
+                  min={5}
+                  max={60}
+                  className="form-input"
+                  value={nombreFontSize}
+                  onChange={e => setNombreFontSize(Math.max(5, parseInt(e.target.value, 10) || 5))}
+                />
               </div>
-              <label className="flex items-center gap-2 text-sm text-gray-700 cursor-pointer">
+              <div className="form-group mb-0">
+                <label className="form-label" htmlFor="label-print-font-precio">Tamaño precio</label>
                 <input
-                  type="checkbox"
-                  className="rounded border-gray-300 text-green-600 focus:ring-green-500"
-                  checked={mostrarPrecio}
-                  onChange={e => setMostrarPrecio(e.target.checked)}
+                  id="label-print-font-precio"
+                  type="number"
+                  min={5}
+                  max={60}
+                  className="form-input"
+                  value={precioFontSize}
+                  onChange={e => setPrecioFontSize(Math.max(5, parseInt(e.target.value, 10) || 5))}
                 />
-                Mostrar precio
-              </label>
-              <label className="flex items-center gap-2 text-sm text-gray-700 cursor-pointer">
-                <input
-                  type="checkbox"
-                  className="rounded border-gray-300 text-green-600 focus:ring-green-500"
-                  checked={mostrarCodigoBarras}
-                  onChange={e => setMostrarCodigoBarras(e.target.checked)}
-                />
-                Mostrar código de barras
-              </label>
-
-              {productos.length === 1 ? (
-                <div className="form-group mb-0">
-                  <label className="form-label" htmlFor="label-print-cantidad">Cantidad de copias</label>
-                  <input
-                    id="label-print-cantidad"
-                    type="number"
-                    min={1}
-                    className="form-input"
-                    value={cantidades[productos[0].id] ?? 1}
-                    onChange={e => setCantidad(productos[0].id, e.target.value)}
-                  />
-                </div>
-              ) : (
-                <div className="form-group mb-0">
-                  <label className="form-label">Cantidad por producto</label>
-                  <div className="border border-gray-200 rounded-lg divide-y divide-gray-100 max-h-48 overflow-y-auto">
-                    {productos.map(p => (
-                      <div key={p.id} className="flex items-center justify-between gap-2 px-2 py-1.5 text-sm">
-                        <span className="truncate text-gray-700">{p.nombre}</span>
-                        <input
-                          type="number"
-                          min={1}
-                          className="form-input"
-                          style={{ width: 64, padding: '0.25rem 0.5rem' }}
-                          value={cantidades[p.id] ?? 1}
-                          onChange={e => setCantidad(p.id, e.target.value)}
-                        />
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              <button onClick={handlePrint} className="btn btn-primary w-full">
-                <Printer className="w-4 h-4" />
-                Imprimir
-              </button>
+              </div>
             </div>
 
-            {/* Vista previa / área de impresión */}
-            <div className="bg-gray-100 border border-gray-200 rounded-lg p-4 overflow-auto">
-              <div className="product-label-page">
-                <div id="label-print-area" className="product-label-sheet">
-                  {itemsAImprimir.map(p => (
-                    <Label
-                      key={p._copyKey}
-                      producto={p}
-                      sizeId={sizeId}
-                      mostrarPrecio={mostrarPrecio}
-                      mostrarCodigoBarras={mostrarCodigoBarras}
-                      nombreFontSize={nombreFontSize}
-                      precioFontSize={precioFontSize}
-                    />
+            <label className="flex items-center gap-2 text-sm text-gray-700 cursor-pointer">
+              <input
+                type="checkbox"
+                className="rounded border-gray-300 text-green-600 focus:ring-green-500"
+                checked={mostrarPrecio}
+                onChange={e => setMostrarPrecio(e.target.checked)}
+              />
+              Mostrar precio
+            </label>
+            <label className="flex items-center gap-2 text-sm text-gray-700 cursor-pointer">
+              <input
+                type="checkbox"
+                className="rounded border-gray-300 text-green-600 focus:ring-green-500"
+                checked={mostrarCodigoBarras}
+                onChange={e => setMostrarCodigoBarras(e.target.checked)}
+              />
+              Mostrar código de barras
+            </label>
+
+            {productos.length === 1 ? (
+              <div className="form-group mb-0">
+                <label className="form-label" htmlFor="label-print-cantidad">Cantidad de copias</label>
+                <input
+                  id="label-print-cantidad"
+                  type="number"
+                  min={1}
+                  className="form-input"
+                  value={cantidades[productos[0].id] ?? 1}
+                  onChange={e => setCantidad(productos[0].id, e.target.value)}
+                />
+              </div>
+            ) : (
+              <div className="form-group mb-0">
+                <label className="form-label">Cantidad por producto</label>
+                <div className="border border-gray-200 rounded-lg divide-y divide-gray-100 max-h-48 overflow-y-auto">
+                  {productos.map(p => (
+                    <div key={p.id} className="flex items-center justify-between gap-2 px-2 py-1.5 text-sm">
+                      <span className="truncate text-gray-700">{p.nombre}</span>
+                      <input
+                        type="number"
+                        min={1}
+                        className="form-input"
+                        style={{ width: 64, padding: '0.25rem 0.5rem' }}
+                        value={cantidades[p.id] ?? 1}
+                        onChange={e => setCantidad(p.id, e.target.value)}
+                      />
+                    </div>
                   ))}
                 </div>
+              </div>
+            )}
+
+            <button onClick={handlePrint} className="btn btn-primary w-full">
+              <Printer className="w-4 h-4" />
+              Imprimir
+            </button>
+          </div>
+
+          {/* Vista previa / área de impresión */}
+          <div className="bg-gray-100 border border-gray-200 rounded-lg p-4 overflow-auto">
+            <div className="product-label-page">
+              <div id="label-print-area" className="product-label-sheet">
+                {itemsAImprimir.map(p => (
+                  <Label
+                    key={p._copyKey}
+                    producto={p}
+                    sizeId={sizeId}
+                    mostrarPrecio={mostrarPrecio}
+                    mostrarCodigoBarras={mostrarCodigoBarras}
+                    nombreFontSize={nombreFontSize}
+                    precioFontSize={precioFontSize}
+                  />
+                ))}
               </div>
             </div>
           </div>
