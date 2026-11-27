@@ -181,17 +181,19 @@ const LabelPrintModal = ({ productos, onClose }) => {
             </div>
 
             {/* Vista previa / área de impresión */}
-            <div className="bg-gray-50 border border-gray-200 rounded-lg p-4 overflow-auto">
-              <div id="label-print-area" className="product-label-sheet">
-                {itemsAImprimir.map(p => (
-                  <Label
-                    key={p._copyKey}
-                    producto={p}
-                    sizeId={sizeId}
-                    mostrarPrecio={mostrarPrecio}
-                    mostrarCodigoBarras={mostrarCodigoBarras}
-                  />
-                ))}
+            <div className="bg-gray-100 border border-gray-200 rounded-lg p-4 overflow-auto">
+              <div className="product-label-page">
+                <div id="label-print-area" className="product-label-sheet">
+                  {itemsAImprimir.map(p => (
+                    <Label
+                      key={p._copyKey}
+                      producto={p}
+                      sizeId={sizeId}
+                      mostrarPrecio={mostrarPrecio}
+                      mostrarCodigoBarras={mostrarCodigoBarras}
+                    />
+                  ))}
+                </div>
               </div>
             </div>
           </div>
