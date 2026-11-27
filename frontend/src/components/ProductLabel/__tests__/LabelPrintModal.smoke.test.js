@@ -14,15 +14,15 @@ test('renders labels with name, price and barcode for each product', () => {
   const area = within(printArea());
   expect(area.getByText('ACEITE FINCA EL LAZO X900CC')).toBeInTheDocument();
   expect(area.getByText('GALLETITAS SURTIDAS')).toBeInTheDocument();
-  expect(area.getByText('$2150.00')).toBeInTheDocument();
+  expect(area.getByText('$2.150,00')).toBeInTheDocument();
   expect(printArea().querySelectorAll('svg').length).toBe(2);
 });
 
 test('toggling "mostrar precio" off hides the price', () => {
   render(<LabelPrintModal productos={productos} onClose={() => {}} />);
-  expect(within(printArea()).getByText('$2150.00')).toBeInTheDocument();
+  expect(within(printArea()).getByText('$2.150,00')).toBeInTheDocument();
   screen.getByLabelText('Mostrar precio').click();
-  expect(within(printArea()).queryByText('$2150.00')).not.toBeInTheDocument();
+  expect(within(printArea()).queryByText('$2.150,00')).not.toBeInTheDocument();
 });
 
 test('setting a quantity prints that many copies of the product', () => {
@@ -37,7 +37,7 @@ test('setting a quantity prints that many copies of the product', () => {
 test('changing the name/price font size inputs updates the printed label', () => {
   render(<LabelPrintModal productos={[productos[0]]} onClose={() => {}} />);
   const nombreEl = within(printArea()).getByText('ACEITE FINCA EL LAZO X900CC');
-  const precioEl = within(printArea()).getByText('$2150.00');
+  const precioEl = within(printArea()).getByText('$2.150,00');
 
   fireEvent.change(screen.getByLabelText('Nombre'), { target: { value: '40' } });
   fireEvent.change(screen.getByLabelText('Precio'), { target: { value: '50' } });

@@ -2,7 +2,7 @@ import React from 'react';
 import Barcode from './Barcode';
 import { getLabelSize } from './labelSizes';
 
-const formatPrecio = (precio) => `$${Number(precio || 0).toFixed(2)}`;
+const formatPrecio = (precio) => `$${Number(precio || 0).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 const Label = ({ producto, sizeId, mostrarPrecio, mostrarCodigoBarras, nombreFontSize, precioFontSize, mostrarLineasCorte }) => {
   const size = getLabelSize(sizeId);
