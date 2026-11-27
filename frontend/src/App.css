@@ -1673,6 +1673,15 @@ html.dark .invoice-section-btn:hover {
   letter-spacing: 0.02em;
 }
 
+/* Encabezado fijo al hacer scroll del cuerpo de la tabla. Es una clase
+   aparte (no el .table base) para no afectar otras tablas de la app que
+   no viven dentro de un contenedor con scroll propio. */
+.table-sticky-head th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+
 .table td {
   padding: 0.75rem 1rem;
   border-bottom: 1px solid var(--border-light);

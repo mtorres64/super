@@ -539,7 +539,7 @@ const ProductManagementView = ({
           />
           <span className="text-sm text-gray-500">Seleccionar todos</span>
         </label>
-        <table className="table table-collapsible">
+        <table className="table table-collapsible table-sticky-head">
           <thead>
             <tr>
               <th className="w-10">

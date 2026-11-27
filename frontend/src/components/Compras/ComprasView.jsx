@@ -149,7 +149,7 @@ const ComprasView = ({
   });
 
   return (
-    <div>
+    <div className="h-full flex flex-col">
       {/* Tabs */}
       <div className="bg-white border-b border-gray-200 px-6">
         <div className="flex gap-0">
@@ -178,7 +178,7 @@ const ComprasView = ({
         </div>
       </div>
 
-      <div className="p-6">
+      <div className="p-6 flex-1 min-h-0 flex flex-col">
       {/* Header */}
       <div className="flex flex-col md:flex-row md:justify-between md:items-center mb-6 gap-3">
         <div>
@@ -189,7 +189,7 @@ const ComprasView = ({
 
       {/* ── TAB: FACTURAS ── */}
       {activeTab === 'facturas' && (
-        <>
+        <div className="flex-1 min-h-0 flex flex-col">
           <div className="bg-white rounded-lg shadow p-4 mb-6">
             <div className="flex justify-start items-center gap-3 flex-wrap">
               <SearchInput
@@ -244,9 +244,9 @@ const ComprasView = ({
               <p>No hay facturas registradas</p>
             </div>
           ) : (
-            <>
-            <div className="table-container">
-              <table className="table table-collapsible">
+            <div className="table-container flex-1 min-h-0 flex flex-col">
+            <div className="overflow-y-auto flex-1 min-h-0">
+              <table className="table table-collapsible table-sticky-head">
                 <thead>
                   <tr>
                     <th onClick={() => comprasRequestSort('created_at')} className="cursor-pointer select-none hover:bg-gray-50">Fecha <SortIcon columnKey="created_at" sortConfig={comprasSortConfig} /></th>
@@ -341,14 +341,14 @@ const ComprasView = ({
                 itemName="facturas"
               />
             )}
-            </>
+            </div>
           )}
-        </>
+        </div>
       )}
 
       {/* ── TAB: PROVEEDORES ── */}
       {activeTab === 'proveedores' && (
-        <>
+        <div className="flex-1 min-h-0 flex flex-col">
           <div className="bg-white rounded-lg shadow p-4 mb-6">
             <div className="flex justify-between items-center gap-3 flex-wrap">
               <SearchInput
@@ -374,9 +374,9 @@ const ComprasView = ({
               <p>No hay proveedores registrados</p>
             </div>
           ) : (
-            <>
-            <div className="table-container">
-              <table className="table table-collapsible">
+            <div className="table-container flex-1 min-h-0 flex flex-col">
+            <div className="overflow-y-auto flex-1 min-h-0">
+              <table className="table table-collapsible table-sticky-head">
                 <thead>
                   <tr>
                     <th onClick={() => proveedoresRequestSort('nombre')} className="cursor-pointer select-none hover:bg-gray-50">Nombre <SortIcon columnKey="nombre" sortConfig={proveedoresSortConfig} /></th>
@@ -437,9 +437,9 @@ const ComprasView = ({
                 itemName="proveedores"
               />
             )}
-            </>
+            </div>
           )}
-        </>
+        </div>
       )}
 
       </div>{/* end p-6 */}
