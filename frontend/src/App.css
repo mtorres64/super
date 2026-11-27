@@ -2684,6 +2684,14 @@ html.dark .modal-sticky-bottom {
     display: none !important;
   }
 
+  .label-print-root,
+  .label-print-root * {
+    /* Contrarresta el "body * { visibility: hidden }" del ticket de venta
+       de más arriba: ese selector alcanza a cualquier impresión, incluida
+       esta, y sin esto el contenido ocupaba espacio pero no se veía. */
+    visibility: visible !important;
+  }
+
   .label-print-root {
     display: block;
   }
