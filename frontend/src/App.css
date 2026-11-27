@@ -2587,6 +2587,27 @@ html.dark .modal-sticky-bottom {
   height: auto;
 }
 
+.product-label-thumb-slot {
+  width: 56px;
+  height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.product-label-thumb-clip {
+  position: relative;
+  overflow: hidden;
+}
+
+.product-label-thumb-scale {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: top left;
+}
+
 @media print {
   @page {
     size: A4;
