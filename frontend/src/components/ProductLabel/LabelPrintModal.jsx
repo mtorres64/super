@@ -86,6 +86,15 @@ const LabelPrintModal = ({ productos, onClose }) => {
   const [mostrarPrecio, setMostrarPrecio] = useState(true);
   const [mostrarCodigoBarras, setMostrarCodigoBarras] = useState(true);
   const [cantidades, setCantidades] = useState(() => Object.fromEntries(productos.map(p => [p.id, 1])));
+  const [nombreFontSize, setNombreFontSize] = useState(() => getLabelSize(sizeId).nombreFontSize);
+  const [precioFontSize, setPrecioFontSize] = useState(() => getLabelSize(sizeId).precioFontSize);
+
+  const handleSizeChange = (newSizeId) => {
+    setSizeId(newSizeId);
+    const preset = getLabelSize(newSizeId);
+    setNombreFontSize(preset.nombreFontSize);
+    setPrecioFontSize(preset.precioFontSize);
+  };
 
   const handlePrint = () => window.print();
   const setCantidad = (id, value) => {
@@ -120,8 +129,35 @@ const LabelPrintModal = ({ productos, onClose }) => {
                 sizeId={sizeId}
                 mostrarPrecio={mostrarPrecio}
                 mostrarCodigoBarras={mostrarCodigoBarras}
-                onSelect={setSizeId}
+                onSelect={handleSizeChange}
               />
+
+              <div className="grid grid-cols-2 gap-2">
+                <div className="form-group mb-0">
+                  <label className="form-label" htmlFor="label-print-font-nombre">Tamaño nombre</label>
+                  <input
+                    id="label-print-font-nombre"
+                    type="number"
+                    min={5}
+                    max={60}
+                    className="form-input"
+                    value={nombreFontSize}
+                    onChange={e => setNombreFontSize(Math.max(5, parseInt(e.target.value, 10) || 5))}
+                  />
+                </div>
+                <div className="form-group mb-0">
+                  <label className="form-label" htmlFor="label-print-font-precio">Tamaño precio</label>
+                  <input
+                    id="label-print-font-precio"
+                    type="number"
+                    min={5}
+                    max={60}
+                    className="form-input"
+                    value={precioFontSize}
+                    onChange={e => setPrecioFontSize(Math.max(5, parseInt(e.target.value, 10) || 5))}
+                  />
+                </div>
+              </div>
               <label className="flex items-center gap-2 text-sm text-gray-700 cursor-pointer">
                 <input
                   type="checkbox"
@@ -191,6 +227,8 @@ const LabelPrintModal = ({ productos, onClose }) => {
                       sizeId={sizeId}
                       mostrarPrecio={mostrarPrecio}
                       mostrarCodigoBarras={mostrarCodigoBarras}
+                      nombreFontSize={nombreFontSize}
+                      precioFontSize={precioFontSize}
                     />
                   ))}
                 </div>

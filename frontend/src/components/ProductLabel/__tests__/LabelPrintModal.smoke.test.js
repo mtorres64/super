@@ -33,3 +33,15 @@ test('setting a quantity prints that many copies of the product', () => {
   expect(printArea().querySelectorAll('svg').length).toBe(12);
   expect(screen.getByText('Imprimir etiquetas (12)')).toBeInTheDocument();
 });
+
+test('changing the name/price font size inputs updates the printed label', () => {
+  render(<LabelPrintModal productos={[productos[0]]} onClose={() => {}} />);
+  const nombreEl = within(printArea()).getByText('ACEITE FINCA EL LAZO X900CC');
+  const precioEl = within(printArea()).getByText('$2150.00');
+
+  fireEvent.change(screen.getByLabelText('Tamaño nombre'), { target: { value: '40' } });
+  fireEvent.change(screen.getByLabelText('Tamaño precio'), { target: { value: '50' } });
+
+  expect(nombreEl.style.fontSize).toBe('40px');
+  expect(precioEl.style.fontSize).toBe('50px');
+});

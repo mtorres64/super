@@ -4,7 +4,7 @@ import { getLabelSize } from './labelSizes';
 
 const formatPrecio = (precio) => `$${Number(precio || 0).toFixed(2)}`;
 
-const Label = ({ producto, sizeId, mostrarPrecio, mostrarCodigoBarras }) => {
+const Label = ({ producto, sizeId, mostrarPrecio, mostrarCodigoBarras, nombreFontSize, precioFontSize }) => {
   const size = getLabelSize(sizeId);
 
   return (
@@ -23,14 +23,14 @@ const Label = ({ producto, sizeId, mostrarPrecio, mostrarCodigoBarras }) => {
       <div
         className="product-label-nombre"
         style={{
-          fontSize: size.nombreFontSize,
+          fontSize: nombreFontSize ?? size.nombreFontSize,
           WebkitLineClamp: size.nombreLineas,
         }}
       >
         {producto.nombre}
       </div>
       {mostrarPrecio && (
-        <div className="product-label-precio" style={{ fontSize: size.precioFontSize }}>
+        <div className="product-label-precio" style={{ fontSize: precioFontSize ?? size.precioFontSize }}>
           {formatPrecio(producto.precio)}
         </div>
       )}
