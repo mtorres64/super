@@ -109,7 +109,7 @@ const LabelPrintModal = ({ productos, onClose }) => {
     <div className="modal-overlay" onClick={onClose}>
       <div
         className="modal-content modal-content-bounce"
-        style={{ maxWidth: '900px', width: '95vw', maxHeight: '90vh', display: 'flex', flexDirection: 'column' }}
+        style={{ maxWidth: '1200px', width: '95vw', maxHeight: '90vh', display: 'flex', flexDirection: 'column' }}
         onClick={e => e.stopPropagation()}
       >
         <div className="modal-header">
