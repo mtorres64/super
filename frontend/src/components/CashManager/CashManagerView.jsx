@@ -1,4 +1,4 @@
-import React, { useRef, useState, useLayoutEffect } from 'react';
+import React from 'react';
 import { Link } from 'react-router-dom';
 import Pagination from '../Pagination';
 import {
@@ -60,19 +60,6 @@ const CashManagerView = ({
   closeAdminCloseModal,
   adminCloseSession,
 }) => {
-  const filtrosRef = useRef(null);
-  const [filtrosHeight, setFiltrosHeight] = useState(0);
-
-  useLayoutEffect(() => {
-    const el = filtrosRef.current;
-    if (!el) return;
-    const update = () => setFiltrosHeight(el.offsetHeight);
-    update();
-    const ro = new ResizeObserver(update);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [user?.rol]);
-
   if (loading) {
     return (
       <div className="p-6">
@@ -297,14 +284,14 @@ const CashManagerView = ({
 
       {/* Historial de cajas — solo admin */}
       {user?.rol === 'admin' && (
-        <div className="mt-8">
+        <div className="mt-8 flex flex-col" style={{ maxHeight: '65vh' }}>
           <div className="flex items-center mb-4">
             <History className="w-5 h-5 text-gray-600 mr-2" />
             <h2 className="text-xl font-semibold text-gray-900">Historial de Cajas</h2>
           </div>
 
           {/* Filtros */}
-          <div ref={filtrosRef} className="bg-white rounded-lg shadow p-4 mb-4 sticky top-0 z-10">
+          <div className="bg-white rounded-lg shadow p-4 mb-4">
             <div className="flex items-center gap-4 flex-wrap">
               <div className="flex items-center gap-2">
                 <Filter className="w-4 h-4 text-gray-500" />
@@ -336,11 +323,9 @@ const CashManagerView = ({
               No hay sesiones de caja registradas.
             </div>
           ) : (
-            <div className="bg-white rounded-lg shadow">
-                <table
-                  className="min-w-full divide-y divide-gray-200 text-sm table-sticky-head"
-                  style={{ '--sticky-offset': `${filtrosHeight}px` }}
-                >
+            <div className="bg-white rounded-lg shadow table-container flex-1 min-h-0 flex flex-col">
+              <div className="overflow-y-auto flex-1 min-h-0">
+                <table className="min-w-full divide-y divide-gray-200 text-sm table-sticky-head">
                   <thead className="bg-gray-50">
                     <tr>
                       <th className="px-4 py-3 text-left font-medium text-gray-500 uppercase tracking-wider bg-gray-50 rounded-tl-lg">Cajero</th>
@@ -425,16 +410,15 @@ const CashManagerView = ({
                     })}
                   </tbody>
                 </table>
-              <div className="sticky bottom-0 z-10">
-                <Pagination
-                  currentPage={historyPage}
-                  totalPages={historyTotalPages}
-                  totalItems={historyTotal}
-                  itemsPerPage={historyPerPage}
-                  onPageChange={onHistoryPageChange}
-                  itemName="sesiones"
-                />
               </div>
+              <Pagination
+                currentPage={historyPage}
+                totalPages={historyTotalPages}
+                totalItems={historyTotal}
+                itemsPerPage={historyPerPage}
+                onPageChange={onHistoryPageChange}
+                itemName="sesiones"
+              />
             </div>
           )}
         </div>
