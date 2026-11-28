@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useRef, useEffect } from 'react';
 import {
   Calendar,
   Download,
@@ -84,6 +84,28 @@ const SalesReportsView = ({
   searchQuery,
   onSetSearchQuery,
 }) => {
+  // El scroll interno de la tabla (dentro del panel pegado) no siempre le
+  // "pasa la posta" al scroll de la página al llegar al final/principio —
+  // algunos navegadores no encadenan el wheel automáticamente cuando el
+  // contenedor que tiene el scroll interno es, a la vez, position:sticky.
+  // Se fuerza manualmente: si ya no hay más para scrollear adentro, el
+  // resto del gesto se aplica al scroll real de la página.
+  const ventasScrollRef = useRef(null);
+  useEffect(() => {
+    const el = ventasScrollRef.current;
+    if (!el) return;
+    const onWheel = (e) => {
+      const atBottom = e.deltaY > 0 && el.scrollTop + el.clientHeight >= el.scrollHeight - 1;
+      const atTop = e.deltaY < 0 && el.scrollTop <= 0;
+      if (!atBottom && !atTop) return;
+      const scroller = el.closest('main') || window;
+      e.preventDefault();
+      scroller.scrollBy({ top: e.deltaY });
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, []);
+
   if (loading) {
     return (
       <div className="p-6">
@@ -364,7 +386,7 @@ const SalesReportsView = ({
         </div>
 
         <div className="table-container flex-1 min-h-0 flex flex-col">
-          <div className="overflow-y-auto flex-1 min-h-0">
+          <div ref={ventasScrollRef} className="overflow-y-auto flex-1 min-h-0">
             {pagedSales.length === 0 ? (
               <div className="text-center py-12">
                 <ShoppingBag className="w-12 h-12 text-gray-300 mx-auto mb-4" />
