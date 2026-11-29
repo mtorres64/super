@@ -345,7 +345,7 @@ const SalesReportsView = ({
       )}
 
       {/* Tabla de ventas */}
-      <div className="table-container flex flex-col" style={{ maxHeight: '70vh' }}>
+      <div className="table-container flex flex-col sticky" style={{ top: '1.5rem', height: 'calc(100vh - 3rem)' }}>
         <div className="flex justify-between items-center p-4 border-b border-gray-200">
           <h3 className="text-lg font-semibold text-gray-900">
             Historial de Ventas ({totalCount})
@@ -515,7 +515,7 @@ const SalesReportsView = ({
       {(() => {
         if (!creditNotes || creditNotes.length === 0) return null;
         return (
-          <div className="table-container mt-6 flex flex-col" style={{ maxHeight: '70vh' }}>
+          <div className="table-container mt-6 flex flex-col sticky" style={{ top: '1.5rem', height: 'calc(100vh - 3rem)' }}>
             <div className="flex items-center gap-2 p-4 border-b border-gray-200">
               <FileText className="w-5 h-5 text-amber-600" />
               <h3 className="text-lg font-semibold text-gray-900">
