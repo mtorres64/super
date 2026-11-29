@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Calendar,
   Download,
@@ -84,6 +84,18 @@ const SalesReportsView = ({
   searchQuery,
   onSetSearchQuery,
 }) => {
+  const [activeSubTab, setActiveSubTab] = useState('ventas');
+
+  // Paginado client-side: `creditNotes` llega completo (acotado por el
+  // backend al rango de fechas filtrado), no por página como `pagedSales`.
+  const [creditNotesPage, setCreditNotesPage] = useState(1);
+  useEffect(() => { setCreditNotesPage(1); }, [creditNotes]);
+  const creditNotesTotalPages = Math.max(1, Math.ceil((creditNotes?.length || 0) / itemsPerPage));
+  const pagedCreditNotes = (creditNotes || []).slice(
+    (creditNotesPage - 1) * itemsPerPage,
+    creditNotesPage * itemsPerPage
+  );
+
   if (loading) {
     return (
       <div className="p-6">
@@ -347,22 +359,44 @@ const SalesReportsView = ({
       {/* Tabla de ventas */}
       <div className="table-container flex flex-col sticky" style={{ top: '1.5rem', height: 'calc(100vh - 3rem)' }}>
         <div className="flex justify-between items-center p-4 border-b border-gray-200">
-          <h3 className="text-lg font-semibold text-gray-900">
-            Historial de Ventas ({totalCount})
-            {branchFilter !== 'all' && (
-              <span className="ml-2 text-sm font-normal text-gray-500">
-                — {getBranchName(branchFilter)}
-              </span>
+          <div className="flex items-center gap-1 bg-gray-100 rounded-lg p-1">
+            <button
+              onClick={() => setActiveSubTab('ventas')}
+              className={`px-3 py-1.5 text-sm font-medium rounded-md transition-colors ${
+                activeSubTab === 'ventas' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-700'
+              }`}
+            >
+              Ventas ({totalCount})
+              {branchFilter !== 'all' && (
+                <span className="ml-2 text-xs font-normal text-gray-500">
+                  — {getBranchName(branchFilter)}
+                </span>
+              )}
+            </button>
+            {creditNotes && creditNotes.length > 0 && (
+              <button
+                onClick={() => setActiveSubTab('notas')}
+                className={`flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-md transition-colors ${
+                  activeSubTab === 'notas' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-700'
+                }`}
+              >
+                <FileText className="w-3.5 h-3.5" />
+                Notas de Crédito ({creditNotes.length})
+              </button>
             )}
-          </h3>
-          <SearchInput
-            value={searchQuery}
-            onChange={onSetSearchQuery}
-            placeholder="Factura o producto..."
-            inputClassName="pl-9 py-1.5 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 w-52"
-          />
+          </div>
+          {activeSubTab === 'ventas' && (
+            <SearchInput
+              value={searchQuery}
+              onChange={onSetSearchQuery}
+              placeholder="Factura o producto..."
+              inputClassName="pl-9 py-1.5 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 w-52"
+            />
+          )}
         </div>
 
+        {activeSubTab === 'ventas' || !creditNotes || creditNotes.length === 0 ? (
+        <>
         <div className="overflow-y-auto flex-1 min-h-0">
             {pagedSales.length === 0 ? (
               <div className="text-center py-12">
@@ -509,19 +543,9 @@ const SalesReportsView = ({
             onPageChange={onSetPage}
             itemName="ventas"
           />
-      </div>
-
-      {/* Notas de Crédito — ya vienen acotadas del backend a las ventas del rango filtrado */}
-      {(() => {
-        if (!creditNotes || creditNotes.length === 0) return null;
-        return (
-          <div className="table-container mt-6 flex flex-col sticky" style={{ top: '1.5rem', height: 'calc(100vh - 3rem)' }}>
-            <div className="flex items-center gap-2 p-4 border-b border-gray-200">
-              <FileText className="w-5 h-5 text-amber-600" />
-              <h3 className="text-lg font-semibold text-gray-900">
-                Notas de Crédito ({creditNotes.length})
-              </h3>
-            </div>
+        </>
+        ) : (
+          <>
             <div className="overflow-y-auto flex-1 min-h-0">
             <table className="table table-sticky-head">
               <thead>
@@ -536,7 +560,7 @@ const SalesReportsView = ({
                 </tr>
               </thead>
               <tbody>
-                {creditNotes.map(nc => (
+                {pagedCreditNotes.map(nc => (
                   <tr key={nc.id}>
                     <td>
                       <div className="flex flex-col gap-0.5">
@@ -606,10 +630,18 @@ const SalesReportsView = ({
                 ))}
               </tbody>
             </table>
-              </div>
-          </div>
-        );
-      })()}
+            </div>
+            <Pagination
+              currentPage={creditNotesPage}
+              totalPages={creditNotesTotalPages}
+              totalItems={creditNotes.length}
+              itemsPerPage={itemsPerPage}
+              onPageChange={setCreditNotesPage}
+              itemName="notas de crédito"
+            />
+          </>
+        )}
+      </div>
 
       {/* Reprint Ticket Modal */}
       <TicketModal
