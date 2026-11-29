@@ -1,4 +1,4 @@
-import React, { useRef, useEffect } from 'react';
+import React from 'react';
 import {
   Calendar,
   Download,
@@ -24,40 +24,6 @@ import TicketModal from '../TicketModal';
 import SortIcon from '../ui/SortIcon';
 import DatePickerInput from '../ui/DatePickerInput';
 import SearchInput from '../ui/SearchInput';
-
-// Traspaso de scroll para un panel "pegado" (sticky + height:100vh) con su
-// propio scroll interno. Depender solo del release nativo del position:sticky
-// resultó poco confiable con dos paneles así apilados (el primero quedaba
-// pintado encima del segundo en vez de liberarse). En vez de eso, una vez
-// que el scroll interno llega a una punta y el usuario sigue scrolleando en
-// esa dirección, se fuerza un salto grande y determinístico que saca al
-// panel por completo de su rango de "pegado".
-function attachPanelWheelHandoff(panel, scrollEl, { onReleaseDown, onReleaseUp } = {}) {
-  if (!panel || !scrollEl) return () => {};
-  const onWheel = (e) => {
-    const scroller = scrollEl.closest('main') || window;
-    const stuck = panel.getBoundingClientRect().top <= 0;
-    if (!stuck) {
-      // Todavía no terminó de posicionarse: todo el gesto va a la página.
-      e.preventDefault();
-      scroller.scrollBy({ top: e.deltaY });
-      return;
-    }
-    const atBottom = e.deltaY > 0 && scrollEl.scrollTop + scrollEl.clientHeight >= scrollEl.scrollHeight - 1;
-    const atTop = e.deltaY < 0 && scrollEl.scrollTop <= 0;
-    if (!atBottom && !atTop) return;
-    e.preventDefault();
-    if (atBottom && onReleaseDown) {
-      onReleaseDown(scroller, panel, scrollEl);
-    } else if (atTop && onReleaseUp) {
-      onReleaseUp(scroller, panel, scrollEl);
-    } else {
-      scroller.scrollBy({ top: e.deltaY });
-    }
-  };
-  scrollEl.addEventListener('wheel', onWheel, { passive: false });
-  return () => scrollEl.removeEventListener('wheel', onWheel);
-}
 
 const SalesReportsView = ({
   loading,
@@ -118,31 +84,6 @@ const SalesReportsView = ({
   searchQuery,
   onSetSearchQuery,
 }) => {
-  const ventasPanelRef = useRef(null);
-  const ventasScrollRef = useRef(null);
-  const notasPanelRef = useRef(null);
-  const notasScrollRef = useRef(null);
-
-  // Historial de Ventas: al llegar al final del scroll interno, salta de
-  // una el resto del rango "pegado" (en vez de ir de a poco) para liberarlo
-  // de forma determinística y mostrar Notas de Crédito debajo.
-  useEffect(() => attachPanelWheelHandoff(ventasPanelRef.current, ventasScrollRef.current, {
-    onReleaseDown: (scroller, panel) => {
-      scroller.scrollBy({ top: panel.offsetHeight + 50 });
-    },
-  }), [pagedSales]);
-
-  // Notas de Crédito: al llegar al principio del scroll interno, el mismo
-  // salto pero hacia arriba, para volver a Historial de Ventas (dejándolo
-  // scrolleado hasta el final, como corresponde al volver).
-  useEffect(() => attachPanelWheelHandoff(notasPanelRef.current, notasScrollRef.current, {
-    onReleaseUp: (scroller, panel) => {
-      scroller.scrollBy({ top: -(panel.offsetHeight + 50) });
-      const ventasEl = ventasScrollRef.current;
-      if (ventasEl) ventasEl.scrollTop = ventasEl.scrollHeight;
-    },
-  }), [creditNotes]);
-
   if (loading) {
     return (
       <div className="p-6">
@@ -404,8 +345,8 @@ const SalesReportsView = ({
       )}
 
       {/* Tabla de ventas */}
-      <div ref={ventasPanelRef} className="sticky top-0 h-screen flex flex-col pt-2 pb-6">
-        <div className="flex justify-between items-center p-4">
+      <div className="table-container flex flex-col" style={{ maxHeight: '70vh' }}>
+        <div className="flex justify-between items-center p-4 border-b border-gray-200">
           <h3 className="text-lg font-semibold text-gray-900">
             Historial de Ventas ({totalCount})
             {branchFilter !== 'all' && (
@@ -422,8 +363,7 @@ const SalesReportsView = ({
           />
         </div>
 
-        <div className="table-container flex-1 min-h-0 flex flex-col">
-          <div ref={ventasScrollRef} className="overflow-y-auto flex-1 min-h-0">
+        <div className="overflow-y-auto flex-1 min-h-0">
             {pagedSales.length === 0 ? (
               <div className="text-center py-12">
                 <ShoppingBag className="w-12 h-12 text-gray-300 mx-auto mb-4" />
@@ -569,22 +509,20 @@ const SalesReportsView = ({
             onPageChange={onSetPage}
             itemName="ventas"
           />
-        </div>
       </div>
 
       {/* Notas de Crédito — ya vienen acotadas del backend a las ventas del rango filtrado */}
       {(() => {
         if (!creditNotes || creditNotes.length === 0) return null;
         return (
-          <div ref={notasPanelRef} className="sticky top-0 h-screen flex flex-col pt-2 pb-6">
-            <div className="flex items-center gap-2 p-4">
+          <div className="table-container mt-6 flex flex-col" style={{ maxHeight: '70vh' }}>
+            <div className="flex items-center gap-2 p-4 border-b border-gray-200">
               <FileText className="w-5 h-5 text-amber-600" />
               <h3 className="text-lg font-semibold text-gray-900">
                 Notas de Crédito ({creditNotes.length})
               </h3>
             </div>
-            <div className="table-container flex-1 min-h-0 flex flex-col">
-              <div ref={notasScrollRef} className="overflow-y-auto flex-1 min-h-0">
+            <div className="overflow-y-auto flex-1 min-h-0">
             <table className="table table-sticky-head">
               <thead>
                 <tr>
@@ -669,7 +607,6 @@ const SalesReportsView = ({
               </tbody>
             </table>
               </div>
-            </div>
           </div>
         );
       })()}
