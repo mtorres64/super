@@ -84,21 +84,32 @@ const SalesReportsView = ({
   searchQuery,
   onSetSearchQuery,
 }) => {
-  // El scroll interno de la tabla (dentro del panel pegado) no siempre le
-  // "pasa la posta" al scroll de la página al llegar al final/principio —
-  // algunos navegadores no encadenan el wheel automáticamente cuando el
-  // contenedor que tiene el scroll interno es, a la vez, position:sticky.
-  // Se fuerza manualmente: si ya no hay más para scrollear adentro, el
-  // resto del gesto se aplica al scroll real de la página.
+  // El panel de Historial de Ventas es sticky + height:100vh: mientras
+  // todavía está "llegando" (su borde superior no tocó el top de la
+  // pantalla, o sea aún se ve contenido anterior arriba), el mouse sobre
+  // la tabla no debería scrollear las filas — tiene que terminar de
+  // posicionarse primero. Y una vez que ya está pegado del todo, el
+  // scroll interno de la tabla tiene que "pasarle la posta" al scroll
+  // real de la página al llegar al final/principio (algunos navegadores
+  // no encadenan el wheel automáticamente en un contenedor sticky).
+  const ventasPanelRef = useRef(null);
   const ventasScrollRef = useRef(null);
   useEffect(() => {
+    const panel = ventasPanelRef.current;
     const el = ventasScrollRef.current;
-    if (!el) return;
+    if (!panel || !el) return;
     const onWheel = (e) => {
+      const scroller = el.closest('main') || window;
+      const stuck = panel.getBoundingClientRect().top <= 0;
+      if (!stuck) {
+        // Todavía no terminó de posicionarse: todo el gesto va a la página.
+        e.preventDefault();
+        scroller.scrollBy({ top: e.deltaY });
+        return;
+      }
       const atBottom = e.deltaY > 0 && el.scrollTop + el.clientHeight >= el.scrollHeight - 1;
       const atTop = e.deltaY < 0 && el.scrollTop <= 0;
       if (!atBottom && !atTop) return;
-      const scroller = el.closest('main') || window;
       e.preventDefault();
       scroller.scrollBy({ top: e.deltaY });
     };
@@ -367,7 +378,7 @@ const SalesReportsView = ({
       )}
 
       {/* Tabla de ventas */}
-      <div className="sticky top-0 h-screen flex flex-col pt-2 pb-6">
+      <div ref={ventasPanelRef} className="sticky top-0 h-screen flex flex-col pt-2 pb-6">
         <div className="flex justify-between items-center p-4">
           <h3 className="text-lg font-semibold text-gray-900">
             Historial de Ventas ({totalCount})
