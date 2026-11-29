@@ -25,6 +25,40 @@ import SortIcon from '../ui/SortIcon';
 import DatePickerInput from '../ui/DatePickerInput';
 import SearchInput from '../ui/SearchInput';
 
+// Traspaso de scroll para un panel "pegado" (sticky + height:100vh) con su
+// propio scroll interno. Depender solo del release nativo del position:sticky
+// resultó poco confiable con dos paneles así apilados (el primero quedaba
+// pintado encima del segundo en vez de liberarse). En vez de eso, una vez
+// que el scroll interno llega a una punta y el usuario sigue scrolleando en
+// esa dirección, se fuerza un salto grande y determinístico que saca al
+// panel por completo de su rango de "pegado".
+function attachPanelWheelHandoff(panel, scrollEl, { onReleaseDown, onReleaseUp } = {}) {
+  if (!panel || !scrollEl) return () => {};
+  const onWheel = (e) => {
+    const scroller = scrollEl.closest('main') || window;
+    const stuck = panel.getBoundingClientRect().top <= 0;
+    if (!stuck) {
+      // Todavía no terminó de posicionarse: todo el gesto va a la página.
+      e.preventDefault();
+      scroller.scrollBy({ top: e.deltaY });
+      return;
+    }
+    const atBottom = e.deltaY > 0 && scrollEl.scrollTop + scrollEl.clientHeight >= scrollEl.scrollHeight - 1;
+    const atTop = e.deltaY < 0 && scrollEl.scrollTop <= 0;
+    if (!atBottom && !atTop) return;
+    e.preventDefault();
+    if (atBottom && onReleaseDown) {
+      onReleaseDown(scroller, panel, scrollEl);
+    } else if (atTop && onReleaseUp) {
+      onReleaseUp(scroller, panel, scrollEl);
+    } else {
+      scroller.scrollBy({ top: e.deltaY });
+    }
+  };
+  scrollEl.addEventListener('wheel', onWheel, { passive: false });
+  return () => scrollEl.removeEventListener('wheel', onWheel);
+}
+
 const SalesReportsView = ({
   loading,
   branches,
@@ -84,38 +118,30 @@ const SalesReportsView = ({
   searchQuery,
   onSetSearchQuery,
 }) => {
-  // El panel de Historial de Ventas es sticky + height:100vh: mientras
-  // todavía está "llegando" (su borde superior no tocó el top de la
-  // pantalla, o sea aún se ve contenido anterior arriba), el mouse sobre
-  // la tabla no debería scrollear las filas — tiene que terminar de
-  // posicionarse primero. Y una vez que ya está pegado del todo, el
-  // scroll interno de la tabla tiene que "pasarle la posta" al scroll
-  // real de la página al llegar al final/principio (algunos navegadores
-  // no encadenan el wheel automáticamente en un contenedor sticky).
   const ventasPanelRef = useRef(null);
   const ventasScrollRef = useRef(null);
-  useEffect(() => {
-    const panel = ventasPanelRef.current;
-    const el = ventasScrollRef.current;
-    if (!panel || !el) return;
-    const onWheel = (e) => {
-      const scroller = el.closest('main') || window;
-      const stuck = panel.getBoundingClientRect().top <= 0;
-      if (!stuck) {
-        // Todavía no terminó de posicionarse: todo el gesto va a la página.
-        e.preventDefault();
-        scroller.scrollBy({ top: e.deltaY });
-        return;
-      }
-      const atBottom = e.deltaY > 0 && el.scrollTop + el.clientHeight >= el.scrollHeight - 1;
-      const atTop = e.deltaY < 0 && el.scrollTop <= 0;
-      if (!atBottom && !atTop) return;
-      e.preventDefault();
-      scroller.scrollBy({ top: e.deltaY });
-    };
-    el.addEventListener('wheel', onWheel, { passive: false });
-    return () => el.removeEventListener('wheel', onWheel);
-  }, []);
+  const notasPanelRef = useRef(null);
+  const notasScrollRef = useRef(null);
+
+  // Historial de Ventas: al llegar al final del scroll interno, salta de
+  // una el resto del rango "pegado" (en vez de ir de a poco) para liberarlo
+  // de forma determinística y mostrar Notas de Crédito debajo.
+  useEffect(() => attachPanelWheelHandoff(ventasPanelRef.current, ventasScrollRef.current, {
+    onReleaseDown: (scroller, panel) => {
+      scroller.scrollBy({ top: panel.offsetHeight + 50 });
+    },
+  }), [pagedSales]);
+
+  // Notas de Crédito: al llegar al principio del scroll interno, el mismo
+  // salto pero hacia arriba, para volver a Historial de Ventas (dejándolo
+  // scrolleado hasta el final, como corresponde al volver).
+  useEffect(() => attachPanelWheelHandoff(notasPanelRef.current, notasScrollRef.current, {
+    onReleaseUp: (scroller, panel) => {
+      scroller.scrollBy({ top: -(panel.offsetHeight + 50) });
+      const ventasEl = ventasScrollRef.current;
+      if (ventasEl) ventasEl.scrollTop = ventasEl.scrollHeight;
+    },
+  }), [creditNotes]);
 
   if (loading) {
     return (
@@ -550,7 +576,7 @@ const SalesReportsView = ({
       {(() => {
         if (!creditNotes || creditNotes.length === 0) return null;
         return (
-          <div className="mt-6 flex flex-col" style={{ maxHeight: '80vh' }}>
+          <div ref={notasPanelRef} className="sticky top-0 h-screen flex flex-col pt-2 pb-6">
             <div className="flex items-center gap-2 p-4">
               <FileText className="w-5 h-5 text-amber-600" />
               <h3 className="text-lg font-semibold text-gray-900">
@@ -558,7 +584,7 @@ const SalesReportsView = ({
               </h3>
             </div>
             <div className="table-container flex-1 min-h-0 flex flex-col">
-              <div className="overflow-y-auto flex-1 min-h-0">
+              <div ref={notasScrollRef} className="overflow-y-auto flex-1 min-h-0">
             <table className="table table-sticky-head">
               <thead>
                 <tr>
