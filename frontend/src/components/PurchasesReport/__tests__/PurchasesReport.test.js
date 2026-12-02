@@ -75,6 +75,16 @@ const makeCompra = (overrides = {}) => ({
 const BRANCHES = [{ id: 'b1', nombre: 'Sucursal Norte' }];
 const PROVEEDORES = [{ id: 'prov-1', nombre: 'Proveedor Alfa' }];
 
+// El backend de /compras pagina server-side (ver server.py get_compras);
+// esto simula esa misma forma de respuesta para los tests.
+const comprasPage = (items) => ({
+  items,
+  total: items.length,
+  page: 1,
+  per_page: 5000,
+  total_pages: 1,
+});
+
 // ── Setup del mock adapter ──────────────────────────────────────────────────
 
 const mock = new MockAdapter(axios);
@@ -100,7 +110,7 @@ describe('PurchasesReport', () => {
     });
 
     it('muestra el título de la página tras cargar', async () => {
-      mock.onGet(/\/api\/compras/).reply(200, []);
+      mock.onGet(/\/api\/compras/).reply(200, comprasPage([]));
       renderWithProviders(<PurchasesReport />);
       await waitFor(() => {
         expect(screen.getByText('Reporte de Compras')).toBeInTheDocument();
@@ -108,7 +118,7 @@ describe('PurchasesReport', () => {
     });
 
     it('muestra compras una vez cargadas', async () => {
-      mock.onGet(/\/api\/compras/).reply(200, [makeCompra()]);
+      mock.onGet(/\/api\/compras/).reply(200, comprasPage([makeCompra()]));
       renderWithProviders(<PurchasesReport />);
       await waitFor(() => {
         expect(screen.getByText('FC-C001')).toBeInTheDocument();
@@ -116,7 +126,7 @@ describe('PurchasesReport', () => {
     });
 
     it('muestra el nombre del proveedor en la tabla', async () => {
-      mock.onGet(/\/api\/compras/).reply(200, [makeCompra()]);
+      mock.onGet(/\/api\/compras/).reply(200, comprasPage([makeCompra()]));
       renderWithProviders(<PurchasesReport />);
       await waitFor(() => {
         expect(screen.getByText('Proveedor Alfa')).toBeInTheDocument();
@@ -124,7 +134,7 @@ describe('PurchasesReport', () => {
     });
 
     it('muestra mensaje vacío cuando no hay compras en el período', async () => {
-      mock.onGet(/\/api\/compras/).reply(200, []);
+      mock.onGet(/\/api\/compras/).reply(200, comprasPage([]));
       renderWithProviders(<PurchasesReport />);
       await waitFor(() => {
         expect(screen.getByText(/No hay compras en el periodo seleccionado/i)).toBeInTheDocument();
@@ -140,7 +150,7 @@ describe('PurchasesReport', () => {
         numero_factura: 'FC-OLD',
         fecha: '2020-06-15T10:00:00',
       });
-      mock.onGet(/\/api\/compras/).reply(200, [oldCompra]);
+      mock.onGet(/\/api\/compras/).reply(200, comprasPage([oldCompra]));
       renderWithProviders(<PurchasesReport />);
 
       await waitFor(() => screen.getByText('Reporte de Compras'));
@@ -162,7 +172,7 @@ describe('PurchasesReport', () => {
     it('filtra por proveedor', async () => {
       const compra1 = makeCompra({ id: 'c1', numero_factura: 'FC-P1', proveedor_id: 'prov-1' });
       const compra2 = makeCompra({ id: 'c2', numero_factura: 'FC-P2', proveedor_id: 'prov-2' });
-      mock.onGet(/\/api\/compras/).reply(200, [compra1, compra2]);
+      mock.onGet(/\/api\/compras/).reply(200, comprasPage([compra1, compra2]));
       mock.onGet(/\/api\/proveedores/).reply(200, [
         { id: 'prov-1', nombre: 'Proveedor Alfa' },
         { id: 'prov-2', nombre: 'Proveedor Beta' },
@@ -195,7 +205,7 @@ describe('PurchasesReport', () => {
     it('filtra por sucursal', async () => {
       const compraB1 = makeCompra({ id: 'cB1', numero_factura: 'FC-B1', sucursal_id: 'b1' });
       const compraSinSuc = makeCompra({ id: 'cSin', numero_factura: 'FC-SIN', sucursal_id: null });
-      mock.onGet(/\/api\/compras/).reply(200, [compraB1, compraSinSuc]);
+      mock.onGet(/\/api\/compras/).reply(200, comprasPage([compraB1, compraSinSuc]));
       renderWithProviders(<PurchasesReport />);
 
       await waitFor(() => screen.getByText('Reporte de Compras'));
@@ -221,7 +231,7 @@ describe('PurchasesReport', () => {
     });
 
     it('muestra inputs de fecha para rango personalizado', async () => {
-      mock.onGet(/\/api\/compras/).reply(200, []);
+      mock.onGet(/\/api\/compras/).reply(200, comprasPage([]));
       renderWithProviders(<PurchasesReport />);
       await waitFor(() => screen.getByText('Reporte de Compras'));
 
@@ -239,10 +249,10 @@ describe('PurchasesReport', () => {
   // 3. Estadísticas
   describe('estadísticas', () => {
     it('muestra el total de compras correcto', async () => {
-      mock.onGet(/\/api\/compras/).reply(200, [
+      mock.onGet(/\/api\/compras/).reply(200, comprasPage([
         makeCompra({ id: 'c1', total: 500 }),
         makeCompra({ id: 'c2', numero_factura: 'FC-C002', total: 300 }),
-      ]);
+      ]));
       renderWithProviders(<PurchasesReport />);
 
       await waitFor(() => {
@@ -253,10 +263,10 @@ describe('PurchasesReport', () => {
     });
 
     it('muestra el total gastado correcto', async () => {
-      mock.onGet(/\/api\/compras/).reply(200, [
+      mock.onGet(/\/api\/compras/).reply(200, comprasPage([
         makeCompra({ id: 'c1', total: 400 }),
         makeCompra({ id: 'c2', numero_factura: 'FC-C002', total: 600 }),
-      ]);
+      ]));
       renderWithProviders(<PurchasesReport />);
 
       await waitFor(() => {
@@ -266,10 +276,10 @@ describe('PurchasesReport', () => {
     });
 
     it('muestra el promedio correcto', async () => {
-      mock.onGet(/\/api\/compras/).reply(200, [
+      mock.onGet(/\/api\/compras/).reply(200, comprasPage([
         makeCompra({ id: 'c1', total: 200 }),
         makeCompra({ id: 'c2', numero_factura: 'FC-C002', total: 400 }),
-      ]);
+      ]));
       renderWithProviders(<PurchasesReport />);
 
       await waitFor(() => {
@@ -279,7 +289,7 @@ describe('PurchasesReport', () => {
     });
 
     it('muestra etiquetas de estadísticas', async () => {
-      mock.onGet(/\/api\/compras/).reply(200, []);
+      mock.onGet(/\/api\/compras/).reply(200, comprasPage([]));
       renderWithProviders(<PurchasesReport />);
 
       await waitFor(() => {
@@ -294,7 +304,7 @@ describe('PurchasesReport', () => {
   describe('exportar PDF', () => {
     it('llama a jsPDF al hacer click en Descargar PDF', async () => {
       const jsPDF = require('jspdf').default;
-      mock.onGet(/\/api\/compras/).reply(200, [makeCompra()]);
+      mock.onGet(/\/api\/compras/).reply(200, comprasPage([makeCompra()]));
       renderWithProviders(<PurchasesReport />);
 
       await waitFor(() => screen.getByText('FC-C001'));
@@ -307,7 +317,7 @@ describe('PurchasesReport', () => {
     });
 
     it('el botón PDF está deshabilitado cuando no hay compras', async () => {
-      mock.onGet(/\/api\/compras/).reply(200, []);
+      mock.onGet(/\/api\/compras/).reply(200, comprasPage([]));
       renderWithProviders(<PurchasesReport />);
 
       await waitFor(() => screen.getByText('Reporte de Compras'));
@@ -319,7 +329,7 @@ describe('PurchasesReport', () => {
   describe('exportar XLSX', () => {
     it('llama a xlsx.writeFile al hacer click en Exportar Excel', async () => {
       const XLSX = require('xlsx');
-      mock.onGet(/\/api\/compras/).reply(200, [makeCompra()]);
+      mock.onGet(/\/api\/compras/).reply(200, comprasPage([makeCompra()]));
       renderWithProviders(<PurchasesReport />);
 
       await waitFor(() => screen.getByText('FC-C001'));
@@ -330,7 +340,7 @@ describe('PurchasesReport', () => {
     });
 
     it('el botón Excel está deshabilitado cuando no hay compras', async () => {
-      mock.onGet(/\/api\/compras/).reply(200, []);
+      mock.onGet(/\/api\/compras/).reply(200, comprasPage([]));
       renderWithProviders(<PurchasesReport />);
 
       await waitFor(() => screen.getByText('Reporte de Compras'));

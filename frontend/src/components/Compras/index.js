@@ -45,6 +45,8 @@ const Compras = () => {
 
   // Compras state
   const [compras, setCompras] = useState([]);
+  const [totalCompras, setTotalCompras] = useState(0);
+  const [totalComprasPages, setTotalComprasPages] = useState(1);
   const [loadingCompras, setLoadingCompras] = useState(true);
   const [showCompraModal, setShowCompraModal] = useState(false);
   const [editingCompra, setEditingCompra] = useState(null);
@@ -92,6 +94,7 @@ const Compras = () => {
   const [dateFilter, setDateFilter] = useState('all');
   const [customDateFrom, setCustomDateFrom] = useState('');
   const [customDateTo, setCustomDateTo] = useState('');
+  const [debouncedSearchCompra, setDebouncedSearchCompra] = useState('');
 
   const resetComprasFilters = () => {
     setSearchCompra('');
@@ -100,13 +103,18 @@ const Compras = () => {
     setCustomDateTo('');
   };
 
-  useEffect(() => { setCurrentComprasPage(1); }, [searchCompra]);
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedSearchCompra(searchCompra.trim()), 400);
+    return () => clearTimeout(t);
+  }, [searchCompra]);
+
   useEffect(() => { setCurrentProveedoresPage(1); }, [searchProveedor]);
-
-  useEffect(() => { fetchCompras(); }, [dateFilter, customDateFrom, customDateTo]);
-
+  useEffect(() => { setCurrentComprasPage(1); }, [dateFilter, customDateFrom, customDateTo, debouncedSearchCompra]);
   useEffect(() => {
     fetchCompras();
+  }, [dateFilter, customDateFrom, customDateTo, debouncedSearchCompra, currentComprasPage]);
+
+  useEffect(() => {
     fetchProveedores();
     fetchBranches();
     fetchGlobalProducts();
@@ -200,7 +208,7 @@ const Compras = () => {
 
   const fetchCompras = async () => {
     try {
-      const params = {};
+      const params = { page: currentComprasPage, per_page: COMPRAS_PER_PAGE };
       const arMidnight = (y, m, d) => new Date(Date.UTC(y, m, d, 0, 0, 0));
       const now = new Date();
       if (dateFilter === 'today') {
@@ -220,8 +228,13 @@ const Compras = () => {
           params.fecha_hasta = arMidnight(y2, m2 - 1, d2 + 1).toISOString();
         }
       }
+      if (debouncedSearchCompra) {
+        params.search = debouncedSearchCompra;
+      }
       const res = await axios.get(`${API}/compras`, { params });
-      setCompras(res.data);
+      setCompras(res.data.items);
+      setTotalCompras(res.data.total);
+      setTotalComprasPages(res.data.total_pages);
     } catch {
       toast.error('Error al cargar las compras');
     } finally {
@@ -649,29 +662,18 @@ const Compras = () => {
   };
 
   // ── Filters ───────────────────────────────────────────────────────────────────
-
-  const filteredCompras = compras.filter(c => {
-    const q = searchCompra.trim().toLowerCase();
-    if (!q) return true;
-    return (
-      (c.numero_factura && c.numero_factura.toLowerCase().includes(q)) ||
-      (c.proveedor_nombre && c.proveedor_nombre.toLowerCase().includes(q)) ||
-      (c.items && c.items.some(it => it.descripcion && it.descripcion.toLowerCase().includes(q)))
-    );
-  }
-  );
+  // `compras` ya llega filtrada (búsqueda/fechas) y paginada desde el backend
+  // (ver fetchCompras); acá solo ordenamos la página actual, igual que Reportes de Ventas.
 
   const filteredProveedores = proveedores.filter(p =>
     p.nombre.toLowerCase().includes(searchProveedor.trim().toLowerCase()) ||
     (p.ruc_cuit && p.ruc_cuit.includes(searchProveedor.trim()))
   );
 
-  const { sortedItems: sortedCompras, sortConfig: comprasSortConfig, requestSort: comprasRequestSort } = useSortableData(filteredCompras, { key: 'created_at', direction: 'desc' }, 'desc');
+  const { sortedItems: sortedCompras, sortConfig: comprasSortConfig, requestSort: comprasRequestSort } = useSortableData(compras, { key: 'created_at', direction: 'desc' }, 'desc');
   const { sortedItems: sortedProveedores, sortConfig: proveedoresSortConfig, requestSort: proveedoresRequestSort } = useSortableData(filteredProveedores);
 
   const COMPRAS_PER_PAGE = comprasConfig?.items_per_page || 20;
-  const totalComprasPages = Math.ceil(sortedCompras.length / COMPRAS_PER_PAGE);
-  const paginatedCompras = sortedCompras.slice((currentComprasPage - 1) * COMPRAS_PER_PAGE, currentComprasPage * COMPRAS_PER_PAGE);
 
   const totalProveedoresPages = Math.ceil(sortedProveedores.length / COMPRAS_PER_PAGE);
   const paginatedProveedores = sortedProveedores.slice((currentProveedoresPage - 1) * COMPRAS_PER_PAGE, currentProveedoresPage * COMPRAS_PER_PAGE);
@@ -725,8 +727,8 @@ const Compras = () => {
       setProveedorForm={setProveedorForm}
       searchProveedor={searchProveedor}
       setSearchProveedor={setSearchProveedor}
-      filteredCompras={paginatedCompras}
-      totalComprasItems={sortedCompras.length}
+      filteredCompras={sortedCompras}
+      totalComprasItems={totalCompras}
       currentComprasPage={currentComprasPage}
       totalComprasPages={totalComprasPages}
       comprasPerPage={COMPRAS_PER_PAGE}

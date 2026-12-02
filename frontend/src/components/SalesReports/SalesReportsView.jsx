@@ -27,6 +27,7 @@ import SearchInput from '../ui/SearchInput';
 
 const SalesReportsView = ({
   loading,
+  refreshing,
   branches,
   users,
   config,
@@ -357,7 +358,12 @@ const SalesReportsView = ({
       )}
 
       {/* Tabla de ventas */}
-      <div className="table-container flex flex-col sticky" style={{ top: '1.5rem', height: 'calc(100vh - 3rem)' }}>
+      <div className="table-container flex flex-col sticky relative" style={{ top: '1.5rem', height: 'calc(100vh - 3rem)' }}>
+        {refreshing && (
+          <div className="absolute inset-0 bg-white/60 flex items-start justify-center pt-24 z-10 rounded-lg">
+            <div className="spinner w-8 h-8"></div>
+          </div>
+        )}
         <div className="flex justify-between items-center p-4 border-b border-gray-200">
           <div className="flex items-center gap-1 bg-gray-100 rounded-lg p-1">
             <button

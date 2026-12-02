@@ -173,7 +173,7 @@ const DashboardView = ({
             )}
           </div>
 
-          <Link to="/stock-alerts" className={`stat-card border-l-4 hover:shadow-md transition-shadow cursor-pointer ${stats.productos.bajo_stock > 0 ? 'border-red-400' : 'border-gray-200'}`}>
+          <Link to="/stock-alerts" className="stat-card hover:shadow-md transition-shadow cursor-pointer">
             <div className="stat-header">
               <div className="stat-title">Stock Bajo</div>
               <div className={`stat-icon ${stats.productos.bajo_stock > 0 ? 'bg-red-100 text-red-600' : 'bg-gray-100 text-gray-400'}`}>
@@ -188,7 +188,7 @@ const DashboardView = ({
             </p>
           </Link>
 
-          <Link to="/notificaciones" className="stat-card border-l-4 border-indigo-400 hover:shadow-md transition-shadow cursor-pointer">
+          <Link to="/notificaciones" className="stat-card hover:shadow-md transition-shadow cursor-pointer">
             <div className="stat-header">
               <div className="stat-title">Notificaciones</div>
               <div className={`stat-icon ${noLeidas > 0 ? 'bg-indigo-100 text-indigo-600' : 'bg-gray-100 text-gray-400'}`}>
@@ -260,15 +260,15 @@ const DashboardView = ({
               <Link
                 key={index}
                 to={action.href}
-                className="group block p-6 rounded-lg shadow hover:shadow-md transition-shadow border border-gray-200"
-                style={{ background: 'rgba(var(--primary-rgb, 16, 185, 129), 0.01)' }}
+                className="group block p-6 rounded-lg shadow hover:shadow-md transition-shadow"
+                style={{ background: 'color-mix(in srgb, var(--primary) 3%, white)' }}
               >
                 <div className="flex items-center">
                   <div className={`${action.color} p-3 rounded-lg text-white group-hover:scale-110 transition-transform`}>
                     {IconComponent && <IconComponent className="w-6 h-6" />}
                   </div>
                   <div className="ml-4">
-                    <h3 className="text-lg font-medium text-gray-900 group-hover:text-green-600 transition-colors">
+                    <h3 className={`text-lg font-medium text-gray-900 transition-colors ${action.hoverText || ''}`}>
                       {action.title}
                     </h3>
                     <p className="text-sm text-gray-500">
@@ -284,7 +284,7 @@ const DashboardView = ({
 
       {/* Gráfico ventas diarias - Solo admin y supervisor */}
       {['admin', 'supervisor'].includes(user?.rol) && (
-        <div className="flex-1 bg-white rounded-lg shadow border border-gray-200 p-6 flex flex-col" style={{ minHeight: 280 }}>
+        <div className="flex-1 bg-white rounded-lg shadow p-6 flex flex-col" style={{ minHeight: 280 }}>
           <div className="flex items-center justify-between mb-4 flex-wrap gap-3">
             <h2 className="text-xl font-semibold text-gray-900">Ventas por día</h2>
             <div className="flex items-center gap-3 flex-wrap">

@@ -94,14 +94,16 @@ const Dashboard = () => {
         description: 'Ir al punto de venta',
         href: '/pos',
         icon: 'ShoppingBag',
-        color: 'bg-green-500'
+        color: 'bg-green-500',
+        hoverText: 'group-hover:text-green-600'
       });
       actions.push({
         title: 'Historial de Ventas',
         description: 'Ver y reimprimir tickets',
         href: '/sales',
         icon: 'ClipboardList',
-        color: 'bg-indigo-500'
+        color: 'bg-indigo-500',
+        hoverText: 'group-hover:text-indigo-600'
       });
     }
 
@@ -111,7 +113,8 @@ const Dashboard = () => {
         description: 'Administrar inventario',
         href: '/products',
         icon: 'Package',
-        color: 'bg-blue-500'
+        color: 'bg-blue-500',
+        hoverText: 'group-hover:text-blue-600'
       });
     }
 
@@ -121,7 +124,8 @@ const Dashboard = () => {
         description: 'Análisis de ventas y compras',
         href: '/reports',
         icon: 'TrendingUp',
-        color: 'bg-purple-500'
+        color: 'bg-purple-500',
+        hoverText: 'group-hover:text-purple-600'
       });
     }
 
@@ -131,7 +135,8 @@ const Dashboard = () => {
         description: 'Facturas y proveedores',
         href: '/compras',
         icon: 'Truck',
-        color: 'bg-yellow-500'
+        color: 'bg-yellow-500',
+        hoverText: 'group-hover:text-yellow-600'
       });
     }
 
@@ -141,7 +146,8 @@ const Dashboard = () => {
         description: 'Gestionar sucursales',
         href: '/branches',
         icon: 'Building2',
-        color: 'bg-teal-500'
+        color: 'bg-teal-500',
+        hoverText: 'group-hover:text-teal-600'
       });
     }
 
@@ -151,7 +157,8 @@ const Dashboard = () => {
         description: 'Administrar empleados',
         href: '/users',
         icon: 'Users',
-        color: 'bg-orange-500'
+        color: 'bg-orange-500',
+        hoverText: 'group-hover:text-orange-600'
       });
     }
 

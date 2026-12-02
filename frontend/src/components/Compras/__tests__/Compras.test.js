@@ -63,8 +63,25 @@ const branchProductsList = [
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
+// El backend de /compras pagina y filtra server-side (ver server.py get_compras);
+// esto simula esa misma forma de respuesta para los tests.
+const comprasPage = (items) => ({
+  items,
+  total: items.length,
+  page: 1,
+  per_page: 20,
+  total_pages: 1,
+});
+
 const setupDefaultMocks = () => {
-  mock.onGet(`${BASE}/compras`).reply(200, comprasList);
+  mock.onGet(`${BASE}/compras`).reply(config => {
+    const search = (config.params?.search || '').toLowerCase();
+    const items = !search ? comprasList : comprasList.filter(c =>
+      c.numero_factura.toLowerCase().includes(search) ||
+      (c.proveedor_nombre || '').toLowerCase().includes(search)
+    );
+    return [200, comprasPage(items)];
+  });
   mock.onGet(`${BASE}/proveedores`).reply(200, proveedoresList);
   mock.onGet(`${BASE}/branches`).reply(200, branchesList);
 };
@@ -117,34 +134,52 @@ describe('Compras', () => {
   // ── Búsqueda de facturas ─────────────────────────────────────────────────────
 
   it('filtra facturas al buscar por número de factura', async () => {
-    setupDefaultMocks();
-    mock.onGet(`${BASE}/compras`).reply(200, [
+    const extendedList = [
       ...comprasList,
       { ...comprasList[0], id: 2, numero_factura: 'F002-00000002', proveedor_nombre: 'Proveedor Dos' },
-    ]);
+    ];
+    mock.onGet(`${BASE}/compras`).reply(config => {
+      const search = (config.params?.search || '').toLowerCase();
+      const items = !search ? extendedList : extendedList.filter(c =>
+        c.numero_factura.toLowerCase().includes(search) ||
+        (c.proveedor_nombre || '').toLowerCase().includes(search)
+      );
+      return [200, comprasPage(items)];
+    });
+    mock.onGet(`${BASE}/proveedores`).reply(200, proveedoresList);
+    mock.onGet(`${BASE}/branches`).reply(200, branchesList);
     render();
     await waitFor(() => screen.getByText('F001-00000001'));
 
     const searchInput = screen.getByPlaceholderText(/Buscar por N° factura/i);
     await userEvent.type(searchInput, 'F002');
 
-    expect(screen.queryByText('F001-00000001')).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText('F001-00000001')).not.toBeInTheDocument());
     expect(screen.getByText('F002-00000002')).toBeInTheDocument();
   });
 
   it('filtra facturas al buscar por nombre de proveedor', async () => {
-    setupDefaultMocks();
-    mock.onGet(`${BASE}/compras`).reply(200, [
+    const extendedList = [
       ...comprasList,
       { ...comprasList[0], id: 2, numero_factura: 'F002-00000002', proveedor_nombre: 'Proveedor XYZ' },
-    ]);
+    ];
+    mock.onGet(`${BASE}/compras`).reply(config => {
+      const search = (config.params?.search || '').toLowerCase();
+      const items = !search ? extendedList : extendedList.filter(c =>
+        c.numero_factura.toLowerCase().includes(search) ||
+        (c.proveedor_nombre || '').toLowerCase().includes(search)
+      );
+      return [200, comprasPage(items)];
+    });
+    mock.onGet(`${BASE}/proveedores`).reply(200, proveedoresList);
+    mock.onGet(`${BASE}/branches`).reply(200, branchesList);
     render();
     await waitFor(() => screen.getByText('F001-00000001'));
 
     const searchInput = screen.getByPlaceholderText(/Buscar por N° factura/i);
     await userEvent.type(searchInput, 'XYZ');
 
-    expect(screen.queryByText('F001-00000001')).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText('F001-00000001')).not.toBeInTheDocument());
     expect(screen.getByText('F002-00000002')).toBeInTheDocument();
   });
 
@@ -363,9 +398,9 @@ describe('Compras', () => {
 
   it('abre el modal en modo edición con los datos de la factura', async () => {
     setupDefaultMocks();
-    mock.onGet(`${BASE}/compras`).reply(200, [
+    mock.onGet(`${BASE}/compras`).reply(200, comprasPage([
       { ...comprasList[0], items: [{ descripcion: 'Harina', cantidad: 2, precio_unitario: 50, subtotal: 100 }] },
-    ]);
+    ]));
     render();
     await waitFor(() => screen.getByText('F001-00000001'));
 

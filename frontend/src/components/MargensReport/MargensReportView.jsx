@@ -129,7 +129,7 @@ const MargensReportView = ({
               { label: 'Margen bruto', value: `$${formatMoney(data.resumen.margen_total)}`, sub: 'ventas − costo', color: 'text-green-700' },
               { label: 'Markup %', value: `${data.resumen.margen_pct?.toFixed(1) ?? '—'}%`, sub: 'ganancia / costo', color: data.resumen.margen_pct >= 30 ? 'text-green-700' : data.resumen.margen_pct >= 15 ? 'text-yellow-600' : 'text-red-600' },
             ].map(({ label, value, sub, color }) => (
-              <div key={label} className="bg-white rounded-lg shadow p-4">
+              <div key={label} className="rounded-lg shadow p-4" style={{ background: 'color-mix(in srgb, var(--primary) 3%, white)' }}>
                 <p className="text-xs text-gray-500 mb-1">{label}</p>
                 <p className={`text-xl font-bold ${color}`}>{value}</p>
                 <p className="text-xs text-gray-400 mt-0.5">{sub}</p>

@@ -44,6 +44,7 @@ const SalesReports = () => {
   const [config, setConfig] = useState(null);
   const [afipConfig, setAfipConfig] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [initialLoad, setInitialLoad] = useState(true);
   const [generatingPdf, setGeneratingPdf] = useState(false);
   const [dateFilter, setDateFilter] = useState('today');
   const cajeroDefaultBranch = activeBranch?.id || currentUser?.active_branch_id || null;
@@ -165,6 +166,7 @@ const SalesReports = () => {
       toast.error(error.response?.data?.detail || 'Error al cargar las ventas');
     } finally {
       setLoading(false);
+      setInitialLoad(false);
     }
   };
 
@@ -501,7 +503,8 @@ const SalesReports = () => {
 
   return (
     <SalesReportsView
-      loading={loading}
+      loading={initialLoad}
+      refreshing={loading}
       branches={branches}
       users={users}
       config={config}

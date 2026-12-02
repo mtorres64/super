@@ -1389,8 +1389,8 @@ const BranchManagementView = ({
           {branches.map(branch => (
             <div
               key={branch.id}
-              className={`rounded-xl border p-5 shadow-sm transition-all ${branch.activo ? 'border-gray-200 hover:border-green-300 hover:shadow-md' : 'border-gray-100 opacity-60'}`}
-              style={{ background: 'rgba(var(--primary-rgb, 16, 185, 129), 0.01)' }}
+              className={`rounded-xl p-5 shadow-sm hover:shadow-md transition-all ${!branch.activo ? 'opacity-60' : ''}`}
+              style={{ background: 'color-mix(in srgb, var(--primary) 3%, white)' }}
             >
               <div className="flex items-start justify-between mb-3">
                 <div className="flex items-center gap-3">

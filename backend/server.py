@@ -5621,11 +5621,14 @@ async def create_compra(
                                 referencia_tipo="compra", referencia_id=compra.id)
     return compra
 
-@api_router.get("/compras", response_model=List[Compra])
+@api_router.get("/compras")
 async def get_compras(
     proveedor_id: Optional[str] = None,
     fecha_desde: Optional[datetime] = None,
     fecha_hasta: Optional[datetime] = None,
+    search: Optional[str] = Query(None),
+    page: int = Query(1, ge=1),
+    per_page: int = Query(20, ge=1, le=5000),  # el tope alto es para el export (todo el rango, no paginado)
     user: User = Depends(require_role([UserRole.ADMIN, UserRole.SUPERVISOR]))
 ):
     query = {"empresa_id": user.empresa_id}
@@ -5637,8 +5640,23 @@ async def get_compras(
             query["fecha"]["$gte"] = fecha_desde
         if fecha_hasta:
             query["fecha"]["$lt"] = fecha_hasta
-    compras = await db.compras.find(query).sort("fecha", -1).to_list(1000)
-    return [Compra(**c) for c in compras]
+    if search and search.strip():
+        term = re.escape(search.strip())
+        query["$or"] = [
+            {"numero_factura": {"$regex": term, "$options": "i"}},
+            {"proveedor_nombre": {"$regex": term, "$options": "i"}},
+            {"items.descripcion": {"$regex": term, "$options": "i"}},
+        ]
+    total = await db.compras.count_documents(query)
+    skip = (page - 1) * per_page
+    compras = await db.compras.find(query).sort("fecha", -1).skip(skip).limit(per_page).to_list(per_page)
+    return {
+        "items": [Compra(**c).dict() for c in compras],
+        "total": total,
+        "page": page,
+        "per_page": per_page,
+        "total_pages": max(1, -(-total // per_page))
+    }
 
 @api_router.get("/compras/{compra_id}", response_model=Compra)
 async def get_compra(

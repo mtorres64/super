@@ -558,15 +558,15 @@ body {
 }
 
 .stat-card {
-  background: rgba(var(--primary-rgb, 16, 185, 129), 0.01);
+  background: color-mix(in srgb, var(--primary) 3%, white);
   border-radius: var(--radius-lg);
   padding: 1.25rem 1.5rem;
-  border: 1px solid var(--primary);
-  transition: border-color var(--transition-base), box-shadow var(--transition-base);
+  border: none;
+  box-shadow: var(--shadow-sm);
+  transition: box-shadow var(--transition-base);
 }
 
 .stat-card:hover {
-  border-color: var(--gray-300);
   box-shadow: var(--shadow-sm);
 }
 
@@ -581,14 +581,9 @@ body {
   display: inline-flex;
   align-items: center;
   line-height: 1;
-  font-size: 0.7rem;
+  font-size: 0.8125rem;
   font-weight: 600;
-  color: var(--primary-text, #ffffff);
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  background: var(--primary);
-  padding: 0.25rem 0.6rem 0.2rem;
-  border-radius: 999px;
+  color: var(--gray-500);
 }
 
 .stat-icon {

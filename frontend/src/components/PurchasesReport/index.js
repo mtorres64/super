@@ -35,11 +35,11 @@ const PurchasesReport = () => {
   const fetchData = async () => {
     try {
       const [comprasRes, branchesRes, proveedoresRes] = await Promise.all([
-        axios.get(`${API}/compras`),
+        axios.get(`${API}/compras`, { params: { per_page: 5000 } }),
         axios.get(`${API}/branches`),
         axios.get(`${API}/proveedores`)
       ]);
-      setCompras(comprasRes.data);
+      setCompras(comprasRes.data.items);
       setBranches(branchesRes.data);
       setProveedores(proveedoresRes.data);
       if (branchesRes.data.length === 1) {

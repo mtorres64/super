@@ -84,21 +84,21 @@ const CashManagerView = ({
       {/* Current Session Status */}
       <div className="mb-8">
         {currentSession ? (
-          <div className="bg-green-50 border-l-4 border-green-400 p-6 rounded-lg">
+          <div className="border-l-4 border-green-400 p-6 rounded-lg" style={{ background: 'color-mix(in srgb, var(--primary) 3%, white)' }}>
             <div className="flex items-center justify-between">
               <div className="flex items-center">
                 <Unlock className="w-8 h-8 text-green-600 mr-4" />
                 <div>
-                  <h2 className="text-xl font-semibold text-green-900">
+                  <h2 className="text-xl font-semibold text-gray-900">
                     Caja Abierta
                   </h2>
-                  <p className="text-green-700">
+                  <p className="text-gray-600">
                     Abierta: {formatDate(currentSession.fecha_apertura)}
                   </p>
-                  <p className="text-green-700">
+                  <p className="text-gray-600">
                     Monto inicial: ${formatAmount(currentSession.monto_inicial)}
                   </p>
-                  <p className="text-green-700">
+                  <p className="text-gray-600">
                     Sucursal: {branches.find(b => b.id === currentSession.branch_id)?.nombre || 'Sin sucursal'}
                   </p>
                 </div>
@@ -203,16 +203,17 @@ const CashManagerView = ({
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
         <Link
           to="/pos"
-          className={`group block p-6 bg-white rounded-lg shadow hover:shadow-md transition-shadow border border-gray-200 ${
+          className={`group block p-6 rounded-lg shadow hover:shadow-md transition-shadow ${
             !currentSession ? 'opacity-50 pointer-events-none' : ''
           }`}
+          style={{ background: 'color-mix(in srgb, var(--primary) 3%, white)' }}
         >
           <div className="flex items-center">
             <div className="bg-green-500 p-3 rounded-lg text-white group-hover:scale-110 transition-transform">
               <DollarSign className="w-6 h-6" />
             </div>
             <div className="ml-4">
-              <h3 className="text-lg font-medium text-gray-900">
+              <h3 className="text-lg font-medium text-gray-900 transition-colors group-hover:text-green-600">
                 Realizar Venta
               </h3>
               <p className="text-sm text-gray-500">
@@ -224,16 +225,17 @@ const CashManagerView = ({
 
         <Link
           to={currentSession ? `/cash-report/${currentSession.id}` : '#'}
-          className={`group block p-6 bg-white rounded-lg shadow hover:shadow-md transition-shadow border border-gray-200 ${
+          className={`group block p-6 rounded-lg shadow hover:shadow-md transition-shadow ${
             !currentSession ? 'opacity-50 pointer-events-none' : ''
           }`}
+          style={{ background: 'color-mix(in srgb, var(--primary) 3%, white)' }}
         >
           <div className="flex items-center">
             <div className="bg-blue-500 p-3 rounded-lg text-white group-hover:scale-110 transition-transform">
               <FileText className="w-6 h-6" />
             </div>
             <div className="ml-4">
-              <h3 className="text-lg font-medium text-gray-900">
+              <h3 className="text-lg font-medium text-gray-900 transition-colors group-hover:text-blue-600">
                 Reporte de Caja
               </h3>
               <p className="text-sm text-gray-500">
@@ -245,14 +247,15 @@ const CashManagerView = ({
 
         <Link
           to="/sales?from=caja"
-          className="group block p-6 bg-white rounded-lg shadow hover:shadow-md transition-shadow border border-gray-200"
+          className="group block p-6 rounded-lg shadow hover:shadow-md transition-shadow"
+          style={{ background: 'color-mix(in srgb, var(--primary) 3%, white)' }}
         >
           <div className="flex items-center">
             <div className="bg-purple-500 p-3 rounded-lg text-white group-hover:scale-110 transition-transform">
               <TrendingUp className="w-6 h-6" />
             </div>
             <div className="ml-4">
-              <h3 className="text-lg font-medium text-gray-900">
+              <h3 className="text-lg font-medium text-gray-900 transition-colors group-hover:text-purple-600">
                 Historial
               </h3>
               <p className="text-sm text-gray-500">
@@ -264,14 +267,15 @@ const CashManagerView = ({
 
         <Link
           to="/manual"
-          className="group block p-6 bg-white rounded-lg shadow hover:shadow-md transition-shadow border border-gray-200"
+          className="group block p-6 rounded-lg shadow hover:shadow-md transition-shadow"
+          style={{ background: 'color-mix(in srgb, var(--primary) 3%, white)' }}
         >
           <div className="flex items-center">
             <div className="bg-orange-500 p-3 rounded-lg text-white group-hover:scale-110 transition-transform">
               <BookOpen className="w-6 h-6" />
             </div>
             <div className="ml-4">
-              <h3 className="text-lg font-medium text-gray-900">
+              <h3 className="text-lg font-medium text-gray-900 transition-colors group-hover:text-orange-600">
                 Ayuda
               </h3>
               <p className="text-sm text-gray-500">

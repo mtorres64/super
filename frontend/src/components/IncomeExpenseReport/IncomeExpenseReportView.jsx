@@ -35,7 +35,7 @@ const CustomTooltip = ({ active, payload, label, formatMoney }) => {
 };
 
 const StatCard = ({ icon: Icon, label, value, color }) => (
-  <div className="bg-white rounded-lg shadow p-4 flex items-center gap-4">
+  <div className="rounded-lg shadow p-4 flex items-center gap-4" style={{ background: 'color-mix(in srgb, var(--primary) 3%, white)' }}>
     <div className={`w-10 h-10 rounded-lg flex items-center justify-center flex-shrink-0 ${color}`}>
       <Icon className="w-5 h-5" />
     </div>
