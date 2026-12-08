@@ -1,6 +1,7 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import Pagination from '../Pagination';
+import DropdownSelect from '../ui/DropdownSelect';
 import {
   DollarSign,
   Calculator,
@@ -203,7 +204,7 @@ const CashManagerView = ({
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
         <Link
           to="/pos"
-          className={`group block p-6 rounded-lg shadow hover:shadow-md transition-shadow ${
+          className={`group block p-6 rounded-2xl shadow hover:shadow-md transition-shadow ${
             !currentSession ? 'opacity-50 pointer-events-none' : ''
           }`}
           style={{ background: 'color-mix(in srgb, var(--primary) 3%, white)' }}
@@ -225,7 +226,7 @@ const CashManagerView = ({
 
         <Link
           to={currentSession ? `/cash-report/${currentSession.id}` : '#'}
-          className={`group block p-6 rounded-lg shadow hover:shadow-md transition-shadow ${
+          className={`group block p-6 rounded-2xl shadow hover:shadow-md transition-shadow ${
             !currentSession ? 'opacity-50 pointer-events-none' : ''
           }`}
           style={{ background: 'color-mix(in srgb, var(--primary) 3%, white)' }}
@@ -247,7 +248,7 @@ const CashManagerView = ({
 
         <Link
           to="/sales?from=caja"
-          className="group block p-6 rounded-lg shadow hover:shadow-md transition-shadow"
+          className="group block p-6 rounded-2xl shadow hover:shadow-md transition-shadow"
           style={{ background: 'color-mix(in srgb, var(--primary) 3%, white)' }}
         >
           <div className="flex items-center">
@@ -267,7 +268,7 @@ const CashManagerView = ({
 
         <Link
           to="/manual"
-          className="group block p-6 rounded-lg shadow hover:shadow-md transition-shadow"
+          className="group block p-6 rounded-2xl shadow hover:shadow-md transition-shadow"
           style={{ background: 'color-mix(in srgb, var(--primary) 3%, white)' }}
         >
           <div className="flex items-center">
@@ -302,19 +303,16 @@ const CashManagerView = ({
                 <span className="font-medium text-gray-700">Filtrar por:</span>
               </div>
 
-              <div className="flex items-center gap-2">
-                <Building2 className="w-4 h-4 text-gray-400" />
-                <select
-                  className="form-select"
-                  value={historyBranchFilter}
-                  onChange={(e) => onBranchFilterChange(e.target.value)}
-                >
-                  <option value="">Todas las sucursales</option>
-                  {branches.map((b) => (
-                    <option key={b.id} value={b.id}>{b.nombre}</option>
-                  ))}
-                </select>
-              </div>
+              <DropdownSelect
+                icon={Building2}
+                value={historyBranchFilter}
+                onChange={onBranchFilterChange}
+                minWidth="12rem"
+                options={[
+                  { value: '', label: 'Todas las sucursales', isDefault: true, triggerLabel: 'Sucursal', icon: Building2 },
+                  ...branches.map((b) => ({ value: b.id, label: b.nombre, icon: Building2 })),
+                ]}
+              />
             </div>
           </div>
 
@@ -323,11 +321,11 @@ const CashManagerView = ({
               <div className="spinner w-6 h-6" />
             </div>
           ) : sessionHistory.length === 0 ? (
-            <div className="bg-white rounded-lg shadow p-6 text-center text-gray-500">
+            <div className="bg-white rounded-2xl shadow p-6 text-center text-gray-500">
               No hay sesiones de caja registradas.
             </div>
           ) : (
-            <div className="bg-white rounded-lg shadow table-container flex-1 min-h-0 flex flex-col">
+            <div className="bg-white rounded-2xl shadow table-container flex-1 min-h-0 flex flex-col">
               <div className="overflow-y-auto flex-1 min-h-0">
                 <table className="min-w-full divide-y divide-gray-200 text-sm table-sticky-head">
                   <thead className="bg-gray-50">

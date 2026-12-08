@@ -1,6 +1,13 @@
 import React from 'react';
 import { X, TrendingUp, ChevronDown, ChevronRight, RefreshCw, Calendar, Building2, ShoppingCart, CalendarDays, Eye, RotateCcw } from 'lucide-react';
 import DatePickerInput from '../ui/DatePickerInput';
+import DropdownSelect from '../ui/DropdownSelect';
+
+const DATE_FILTER_OPTIONS = [
+  { value: 'month', label: 'Este mes', icon: Calendar },
+  { value: 'year', label: 'Este año', icon: Calendar },
+  { value: 'custom', label: 'Rango personalizado', icon: Calendar },
+];
 
 const MargenBadge = ({ pct }) => {
   if (pct === null || pct === undefined) return <span className="text-gray-400 text-xs">sin costo</span>;
@@ -73,21 +80,18 @@ const MargensReportView = ({
       </div>
 
       {/* Filtros */}
-      <div className="bg-white rounded-lg shadow p-4 mb-6">
+      <div className="bg-white rounded-2xl shadow p-4 mb-6">
         <div className="flex flex-wrap gap-3 items-end">
           {/* Período */}
           <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
-            <Calendar className="w-4 h-4 text-gray-400 flex-shrink-0" />
-            <select
-              className="form-select flex-shrink-0"
-              style={{ width: '13rem' }}
+            <DropdownSelect
+              icon={Calendar}
               value={dateFilter}
-              onChange={e => setDateFilter(e.target.value)}
-            >
-              <option value="month">Este mes</option>
-              <option value="year">Este año</option>
-              <option value="custom">Rango personalizado</option>
-            </select>
+              onChange={setDateFilter}
+              options={DATE_FILTER_OPTIONS}
+              minWidth="13rem"
+              className="flex-shrink-0"
+            />
             {dateFilter === 'custom' && (
               <>
                 <DatePickerInput value={customDateFrom} onChange={setCustomDateFrom} style={{ width: '9rem' }} />
@@ -100,12 +104,16 @@ const MargensReportView = ({
           {branches.length > 0 && (
             <div>
               <label className="form-label mb-1">Sucursal</label>
-              <select className="form-select" style={{ width: 'auto', minWidth: '140px' }} value={branchFilter} onChange={e => setBranchFilter(e.target.value)}>
-                <option value="all">Todas</option>
-                {branches.filter(b => b.activo).map(b => (
-                  <option key={b.id} value={b.id}>{b.nombre}</option>
-                ))}
-              </select>
+              <DropdownSelect
+                icon={Building2}
+                value={branchFilter}
+                onChange={setBranchFilter}
+                minWidth="11rem"
+                options={[
+                  { value: 'all', label: 'Todas', isDefault: true, triggerLabel: 'Sucursal', icon: Building2 },
+                  ...branches.filter(b => b.activo).map(b => ({ value: b.id, label: b.nombre, icon: Building2 })),
+                ]}
+              />
             </div>
           )}
           <button onClick={onResetFilters} className="btn btn-secondary btn-sm flex items-center gap-1.5 flex-shrink-0 ml-auto" title="Restablecer filtros">
@@ -129,7 +137,7 @@ const MargensReportView = ({
               { label: 'Margen bruto', value: `$${formatMoney(data.resumen.margen_total)}`, sub: 'ventas − costo', color: 'text-green-700' },
               { label: 'Markup %', value: `${data.resumen.margen_pct?.toFixed(1) ?? '—'}%`, sub: 'ganancia / costo', color: data.resumen.margen_pct >= 30 ? 'text-green-700' : data.resumen.margen_pct >= 15 ? 'text-yellow-600' : 'text-red-600' },
             ].map(({ label, value, sub, color }) => (
-              <div key={label} className="rounded-lg shadow p-4" style={{ background: 'color-mix(in srgb, var(--primary) 3%, white)' }}>
+              <div key={label} className="rounded-2xl shadow p-4" style={{ background: 'color-mix(in srgb, var(--primary) 3%, white)' }}>
                 <p className="text-xs text-gray-500 mb-1">{label}</p>
                 <p className={`text-xl font-bold ${color}`}>{value}</p>
                 <p className="text-xs text-gray-400 mt-0.5">{sub}</p>
@@ -140,7 +148,7 @@ const MargensReportView = ({
           <div className="flex flex-col gap-4">
 
             {/* Por fecha */}
-            <div className="bg-white rounded-lg shadow overflow-hidden">
+            <div className="bg-white rounded-2xl shadow overflow-hidden">
               <SectionHeader
                 icon={Calendar}
                 title="Margen por fecha"
@@ -204,7 +212,7 @@ const MargensReportView = ({
             </div>
 
             {/* Por día de semana */}
-            <div className="bg-white rounded-lg shadow overflow-hidden">
+            <div className="bg-white rounded-2xl shadow overflow-hidden">
               <SectionHeader
                 icon={CalendarDays}
                 title="Margen por día de la semana"
@@ -267,7 +275,7 @@ const MargensReportView = ({
             </div>
 
             {/* Por sucursal */}
-            <div className="bg-white rounded-lg shadow overflow-hidden">
+            <div className="bg-white rounded-2xl shadow overflow-hidden">
               <SectionHeader
                 icon={Building2}
                 title="Margen por sucursal"
@@ -330,7 +338,7 @@ const MargensReportView = ({
             </div>
 
             {/* Por venta */}
-            <div className="bg-white rounded-lg shadow overflow-hidden">
+            <div className="bg-white rounded-2xl shadow overflow-hidden">
               <SectionHeader
                 icon={ShoppingCart}
                 title="Margen por venta"

@@ -129,7 +129,7 @@ const SettingsView = ({
         </div>
 
         {/* Tab Content */}
-        <div className="bg-white rounded-lg shadow p-4 sm:p-6">
+        <div className="bg-white rounded-2xl shadow p-4 sm:p-6">
           {/* Company Information */}
           {activeTab === 'company' && (
             <div className="space-y-6">

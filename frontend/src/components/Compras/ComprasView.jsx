@@ -21,6 +21,15 @@ import {
 import SortIcon from '../ui/SortIcon';
 import DatePickerInput from '../ui/DatePickerInput';
 import SearchInput from '../ui/SearchInput';
+import DropdownSelect from '../ui/DropdownSelect';
+
+const DATE_FILTER_OPTIONS = [
+  { value: 'today', label: 'Hoy', icon: Calendar },
+  { value: 'week', label: 'Última semana', icon: Calendar },
+  { value: 'month', label: 'Último mes', icon: Calendar },
+  { value: 'all', label: 'Todas', icon: Calendar },
+  { value: 'custom', label: 'Rango personalizado', icon: Calendar },
+];
 import DistribuirModal from './DistribuirModal';
 import RemitoModal from './RemitoModal';
 import NuevoProductoModal from '../ProductManagement/NuevoProductoModal';
@@ -190,7 +199,7 @@ const ComprasView = ({
       {/* ── TAB: FACTURAS ── */}
       {activeTab === 'facturas' && (
         <div className="flex-1 min-h-0 flex flex-col">
-          <div className="bg-white rounded-lg shadow p-4 mb-6">
+          <div className="bg-white rounded-2xl shadow p-4 mb-6">
             <div className="flex justify-start items-center gap-3 flex-wrap">
               <SearchInput
                 value={searchCompra}
@@ -199,19 +208,14 @@ const ComprasView = ({
                 wrapperClassName="w-1/3 min-w-[200px]"
               />
               <div className="flex items-center gap-2 flex-shrink-0 flex-wrap sm:flex-nowrap">
-                <Calendar className="w-4 h-4 text-gray-400 flex-shrink-0" />
-                <select
-                  className="form-select flex-shrink-0"
-                  style={{ width: '13rem' }}
+                <DropdownSelect
+                  icon={Calendar}
                   value={dateFilter}
-                  onChange={e => onSetDateFilter(e.target.value)}
-                >
-                  <option value="today">Hoy</option>
-                  <option value="week">Última semana</option>
-                  <option value="month">Último mes</option>
-                  <option value="all">Todas</option>
-                  <option value="custom">Rango personalizado</option>
-                </select>
+                  onChange={onSetDateFilter}
+                  options={DATE_FILTER_OPTIONS}
+                  minWidth="13rem"
+                  className="flex-shrink-0"
+                />
                 {dateFilter === 'custom' && (
                   <>
                     <DatePickerInput value={customDateFrom} onChange={onSetCustomDateFrom} style={{ width: '9rem' }} />
@@ -349,7 +353,7 @@ const ComprasView = ({
       {/* ── TAB: PROVEEDORES ── */}
       {activeTab === 'proveedores' && (
         <div className="flex-1 min-h-0 flex flex-col">
-          <div className="bg-white rounded-lg shadow p-4 mb-6">
+          <div className="bg-white rounded-2xl shadow p-4 mb-6">
             <div className="flex justify-between items-center gap-3 flex-wrap">
               <SearchInput
                 value={searchProveedor}

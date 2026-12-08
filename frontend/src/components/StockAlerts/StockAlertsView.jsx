@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import Pagination from '../Pagination';
 import SortIcon from '../ui/SortIcon';
+import CopyableText from '../ui/CopyableText';
 import { useSortableData } from '../../hooks/useSortableData';
 
 const StockAlertsView = ({
@@ -92,7 +93,7 @@ const StockAlertsView = ({
       </div>
 
       {/* Table */}
-      <div className="bg-white rounded-lg shadow overflow-hidden">
+      <div className="bg-white rounded-2xl shadow overflow-hidden">
         {loading ? (
           <div className="flex items-center justify-center h-48">
             <div className="spinner w-8 h-8"></div>
@@ -146,9 +147,9 @@ const StockAlertsView = ({
                           <div className="flex items-center gap-2">
                             <div className={`w-2 h-2 rounded-full flex-shrink-0 ${isCritical ? 'bg-red-600' : 'bg-yellow-400'}`} />
                             <div>
-                              <div className="text-sm font-medium text-gray-900">{item.nombre}</div>
+                              <CopyableText value={item.nombre} label="Copiar nombre" className="text-sm font-medium text-gray-900" />
                               {item.codigo_barras && (
-                                <div className="text-xs text-gray-400">{item.codigo_barras}</div>
+                                <CopyableText value={item.codigo_barras} label="Copiar código" className="text-xs text-gray-400" />
                               )}
                             </div>
                           </div>

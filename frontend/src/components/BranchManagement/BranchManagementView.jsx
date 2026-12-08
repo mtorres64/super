@@ -19,18 +19,34 @@ import {
   Tag,
   Layers,
   CircleDot,
+  CheckCircle2,
+  XCircle,
   Upload,
   Printer,
 } from 'lucide-react';
 import Pagination from '../Pagination';
 import SortIcon from '../ui/SortIcon';
 import SearchInput from '../ui/SearchInput';
+import CopyableText from '../ui/CopyableText';
+import DropdownSelect from '../ui/DropdownSelect';
 import { getCategoryIcon } from '../../utils/categoryIcons';
 import BranchBulkEditModal from './BranchBulkEditModal';
 import { useFormValidation } from '../../hooks/useFormValidation';
 import FieldError from '../ui/FieldError';
 import { ContextMenu, ContextMenuTrigger, ContextMenuContent, ContextMenuItem, ContextMenuSeparator } from '../ui/context-menu';
 import LabelPrintModal from '../ProductLabel/LabelPrintModal';
+
+const CLASE_OPTIONS = [
+  { value: '', isDefault: true, label: 'Todas las clases', triggerLabel: 'Clase', icon: Layers },
+  { value: 'normal', label: 'Normal', icon: CircleDot },
+  { value: 'combo', label: 'Combo', icon: Layers },
+];
+
+const ESTADO_OPTIONS = [
+  { value: '', isDefault: true, label: 'Todos', triggerLabel: 'Estado', icon: CircleDot },
+  { value: 'true', label: 'Activos', icon: CheckCircle2 },
+  { value: 'false', label: 'Inactivos', icon: XCircle },
+];
 
 const BRANCH_RULES = {
   nombre: { required: true, message: 'El nombre es obligatorio' },
@@ -375,7 +391,7 @@ const BranchManagementView = ({
           )}
         </div>
 
-        <div className="bg-white rounded-lg shadow p-4 mb-4">
+        <div className="bg-white rounded-2xl shadow p-4 mb-4">
           <div className="flex gap-3 items-center">
             <SearchInput
               value={searchTerm}
@@ -390,7 +406,7 @@ const BranchManagementView = ({
             <button
               type="button"
               onClick={() => setShowMobileFilters(v => !v)}
-              className="md:hidden btn btn-secondary relative flex-shrink-0"
+              className="lg:!hidden btn btn-secondary relative flex-shrink-0"
             >
               <SlidersHorizontal className="w-4 h-4" />
               {(selectedCategory || selectedKind || selectedActivo) && (
@@ -399,8 +415,8 @@ const BranchManagementView = ({
             </button>
 
             {/* Filtros inline — solo desktop */}
-            <div className="hidden md:flex gap-3 items-center">
-              <div className="relative" style={{ minWidth: '10rem' }} ref={categoryFilterRef}>
+            <div className="hidden lg:flex gap-3 items-center">
+              <div className="relative" style={{ minWidth: '13rem' }} ref={categoryFilterRef}>
                 {(() => {
                   const selCat = categories.find(c => c.id === selectedCategory);
                   const SelIcon = selCat ? getCategoryIcon(selCat.nombre, selCat.icono) : Tag;
@@ -433,28 +449,26 @@ const BranchManagementView = ({
                   </div>
                 )}
               </div>
-              <div className="relative" style={{ minWidth: '8rem' }}>
-                <Layers className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400 pointer-events-none" />
-                <select value={selectedKind} onChange={(e) => setSelectedKind(e.target.value)} className="form-input pl-9">
-                  <option value="">Clase</option>
-                  <option value="normal">Normal</option>
-                  <option value="combo">Combo</option>
-                </select>
-              </div>
-              <div className="relative" style={{ minWidth: '8rem' }}>
-                <CircleDot className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400 pointer-events-none" />
-                <select value={selectedActivo} onChange={(e) => setSelectedActivo(e.target.value)} className="form-input pl-9">
-                  <option value="">Estado</option>
-                  <option value="true">Activos</option>
-                  <option value="false">Inactivos</option>
-                </select>
-              </div>
+              <DropdownSelect
+                icon={Layers}
+                value={selectedKind}
+                onChange={setSelectedKind}
+                options={CLASE_OPTIONS}
+                minWidth="11rem"
+              />
+              <DropdownSelect
+                icon={CircleDot}
+                value={selectedActivo}
+                onChange={setSelectedActivo}
+                options={ESTADO_OPTIONS}
+                minWidth="10rem"
+              />
             </div>
           </div>
 
           {/* Panel filtros móvil */}
           {showMobileFilters && (
-            <div className="md:hidden mt-3 pt-3 border-t border-gray-100 flex flex-col gap-2">
+            <div className="lg:hidden mt-3 pt-3 border-t border-gray-100 flex flex-col gap-2">
               <div className="relative" ref={categoryFilterRef}>
                 {(() => {
                   const selCat = categories.find(c => c.id === selectedCategory);
@@ -489,22 +503,20 @@ const BranchManagementView = ({
                   </div>
                 )}
               </div>
-              <div className="relative">
-                <Layers className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400 pointer-events-none" />
-                <select value={selectedKind} onChange={(e) => { setSelectedKind(e.target.value); setShowMobileFilters(false); }} className="form-input pl-9 w-full">
-                  <option value="">Clase</option>
-                  <option value="normal">Normal</option>
-                  <option value="combo">Combo</option>
-                </select>
-              </div>
-              <div className="relative">
-                <CircleDot className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400 pointer-events-none" />
-                <select value={selectedActivo} onChange={(e) => { setSelectedActivo(e.target.value); setShowMobileFilters(false); }} className="form-input pl-9 w-full">
-                  <option value="">Estado</option>
-                  <option value="true">Activos</option>
-                  <option value="false">Inactivos</option>
-                </select>
-              </div>
+              <DropdownSelect
+                icon={Layers}
+                value={selectedKind}
+                onChange={setSelectedKind}
+                options={CLASE_OPTIONS}
+                onSelect={() => setShowMobileFilters(false)}
+              />
+              <DropdownSelect
+                icon={CircleDot}
+                value={selectedActivo}
+                onChange={setSelectedActivo}
+                options={ESTADO_OPTIONS}
+                onSelect={() => setShowMobileFilters(false)}
+              />
             </div>
           )}
         </div>
@@ -623,6 +635,7 @@ const BranchManagementView = ({
                     />
                   </th>
                   <th onClick={() => requestSort('nombre')} className="cursor-pointer select-none hover:bg-gray-50">Producto <SortIcon columnKey="nombre" sortConfig={sortConfig} /></th>
+                  <th className="text-center cursor-pointer select-none hover:bg-gray-50" onClick={() => requestSort('codigo_barras')}>Código <SortIcon columnKey="codigo_barras" sortConfig={sortConfig} /></th>
                   <th>Categoría</th>
                   <th className="text-center cursor-pointer select-none bg-yellow-100 hover:bg-yellow-200" onClick={() => requestSort('costo_sucursal')}>Precio Costo <SortIcon columnKey="costo_sucursal" sortConfig={sortConfig} /></th>
                   <th className="text-center bg-yellow-100">Margen %</th>
@@ -676,16 +689,20 @@ const BranchManagementView = ({
                             );
                           })()}
                           <div className="min-w-0">
-                            <div className="font-medium text-gray-900 truncate">{product.nombre}</div>
-                            {product.codigo_barras && (
-                              <div className="text-xs text-blue-600">{product.codigo_barras}</div>
-                            )}
+                            <CopyableText value={product.nombre} label="Copiar nombre" className="font-medium text-gray-900" />
                             <div className="text-xs text-gray-400 capitalize">
                               {product.tipo?.replace('_', ' ')}
                             </div>
                           </div>
                         </div>
                         <ChevronDown className={`md:hidden w-4 h-4 text-gray-400 flex-shrink-0 transition-transform duration-200 ${expandedRows.has(product.product_id) ? 'rotate-180' : ''}`} />
+                      </td>
+                      <td className="text-center" data-label="Código">
+                        {product.codigo_barras ? (
+                          <CopyableText value={product.codigo_barras} label="Copiar código" className="text-sm text-blue-600 justify-center" />
+                        ) : (
+                          <span className="text-sm text-blue-600">N/A</span>
+                        )}
                       </td>
                       <td data-label="Categoría">
                         {(() => {
@@ -1385,11 +1402,11 @@ const BranchManagementView = ({
           )}
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
           {branches.map(branch => (
             <div
               key={branch.id}
-              className={`rounded-xl p-5 shadow-sm hover:shadow-md transition-all ${!branch.activo ? 'opacity-60' : ''}`}
+              className={`rounded-2xl p-5 shadow-sm hover:shadow-md transition-all ${!branch.activo ? 'opacity-60' : ''}`}
               style={{ background: 'color-mix(in srgb, var(--primary) 3%, white)' }}
             >
               <div className="flex items-start justify-between mb-3">

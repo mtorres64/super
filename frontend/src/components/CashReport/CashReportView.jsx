@@ -62,7 +62,7 @@ const CashReportView = ({
           </button>
         )}
         {/* Header */}
-        <div className="bg-white rounded-lg shadow-lg mb-6 print:shadow-none overflow-hidden">
+        <div className="bg-white rounded-2xl shadow-lg mb-6 print:shadow-none overflow-hidden">
           <div className="p-6 border-b border-gray-100">
             <div className="flex flex-col md:flex-row md:justify-between md:items-start gap-3">
               <div>
@@ -163,7 +163,7 @@ const CashReportView = ({
         </div>
 
         {/* Financial Summary */}
-        <div className="bg-white rounded-lg shadow-lg p-6 mb-6 print:shadow-none">
+        <div className="bg-white rounded-2xl shadow-lg p-6 mb-6 print:shadow-none">
           <h2 className="text-xl font-bold text-gray-900 mb-4">
             <Calculator className="w-6 h-6 inline mr-2" />
             Resumen Financiero
@@ -259,7 +259,7 @@ const CashReportView = ({
         </div>
 
         {/* Payment Methods Breakdown */}
-        <div className="bg-white rounded-lg shadow-lg p-6 mb-6 print:shadow-none">
+        <div className="bg-white rounded-2xl shadow-lg p-6 mb-6 print:shadow-none">
           <h2 className="text-xl font-bold text-gray-900 mb-4">
             Desglose por Método de Pago
           </h2>
@@ -304,7 +304,7 @@ const CashReportView = ({
         </div>
 
         {/* Movements Table */}
-        <div className="bg-white rounded-lg shadow-lg p-6 mb-6 print:shadow-none">
+        <div className="bg-white rounded-2xl shadow-lg p-6 mb-6 print:shadow-none">
           <h2 className="text-xl font-bold text-gray-900 mb-4">
             Movimientos de Caja
           </h2>
@@ -348,7 +348,7 @@ const CashReportView = ({
 
         {/* Observations */}
         {(session.observaciones || (isClosed && session.observaciones)) && (
-          <div className="bg-white rounded-lg shadow-lg p-6 print:shadow-none">
+          <div className="bg-white rounded-2xl shadow-lg p-6 print:shadow-none">
             <h2 className="text-xl font-bold text-gray-900 mb-4">
               Observaciones
             </h2>

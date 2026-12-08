@@ -8,6 +8,7 @@ import {
 import { toast } from 'sonner';
 import { API } from '../../App';
 import Pagination from '../Pagination';
+import CopyableText from '../ui/CopyableText';
 import { exportTransferExcel, exportTransferPdf } from './transferExport';
 
 const HISTORY_PER_PAGE = 15;
@@ -108,8 +109,12 @@ const TransferDetail = ({ t, onBack, onDownload }) => {
                 return (
                   <tr key={it.product_id || i} className={`border-b border-gray-100 ${i % 2 ? 'bg-gray-50/40' : ''}`}>
                     <td className="px-3 py-2">
-                      <div className="font-medium text-gray-800">{it.nombre}</div>
-                      <div className="text-xs text-gray-400">{it.codigo_barras || '—'}</div>
+                      <CopyableText value={it.nombre} label="Copiar nombre" className="font-medium text-gray-800" />
+                      {it.codigo_barras ? (
+                        <CopyableText value={it.codigo_barras} label="Copiar código" className="text-xs text-gray-400" />
+                      ) : (
+                        <div className="text-xs text-gray-400">—</div>
+                      )}
                     </td>
                     <td className="px-3 py-2 text-center text-gray-700">{it.cantidad}</td>
                     <td className="px-3 py-2 text-right text-blue-700">${money(it.costo_origen)}</td>
@@ -664,9 +669,9 @@ const TransferirModal = ({ branches = [], config, closing, onClose, onCompleted 
                     return (
                       <tr key={it.product_id} className={`border-b border-gray-100 ${i % 2 ? 'bg-gray-50/40' : ''}`}>
                         <td className="px-3 py-2">
-                          <div className="font-medium text-gray-800">{it.nombre}</div>
+                          <CopyableText value={it.nombre} label="Copiar nombre" className="font-medium text-gray-800" />
                           <div className="text-xs text-gray-400">
-                            {it.codigo_barras || '—'}
+                            {it.codigo_barras ? <CopyableText value={it.codigo_barras} label="Copiar código" /> : '—'}
                             {it.destino_resuelto && !it.tiene_bp_destino && (
                               <span className="ml-2 text-amber-600">· se creará el precio en destino</span>
                             )}

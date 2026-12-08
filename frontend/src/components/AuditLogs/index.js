@@ -4,6 +4,8 @@ import { API } from '../../App';
 import { toast } from 'sonner';
 import { ScrollText } from 'lucide-react';
 import SearchInput from '../ui/SearchInput';
+import CopyableText from '../ui/CopyableText';
+import DropdownSelect from '../ui/DropdownSelect';
 import DistribuirModal from '../Compras/DistribuirModal';
 import useDistribuirCompra from '../Compras/useDistribuirCompra';
 import Pagination from '../Pagination';
@@ -122,10 +124,15 @@ const AuditLogsView = () => {
         </div>
         <div>
           <label className="form-label">Tipo de log</label>
-          <select className="form-input" value={tipo} onChange={e => setTipo(e.target.value)}>
-            <option value="">Todos</option>
-            {tipos.map(t => <option key={t.id} value={t.id}>{t.nombre}</option>)}
-          </select>
+          <DropdownSelect
+            icon={ScrollText}
+            value={tipo}
+            onChange={setTipo}
+            options={[
+              { value: '', label: 'Todos', isDefault: true, icon: ScrollText },
+              ...tipos.map(t => ({ value: t.id, label: t.nombre, icon: ScrollText })),
+            ]}
+          />
         </div>
         <div className="grid grid-cols-2 gap-2">
           <div>
@@ -168,8 +175,8 @@ const AuditLogsView = () => {
                 <td className="px-3 py-2">{l.sucursal_nombre || '—'}</td>
                 <td className="px-3 py-2">{l.sucursal_sesion_nombre || '—'}</td>
                 <td className="px-3 py-2">
-                  <div className="text-gray-900">{l.producto_nombre}</div>
-                  {l.codigo_barras && <div className="text-xs text-gray-500">{l.codigo_barras}</div>}
+                  <CopyableText value={l.producto_nombre} label="Copiar nombre" className="text-gray-900" />
+                  {l.codigo_barras && <CopyableText value={l.codigo_barras} label="Copiar código" className="text-xs text-gray-500" />}
                 </td>
                 <td className="px-3 py-2">{CAMPO_LABEL[l.campo] || l.campo}</td>
                 <td className="px-3 py-2 text-right tabular-nums text-gray-500">{fmtMoney(l.valor_anterior)}</td>

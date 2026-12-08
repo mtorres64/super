@@ -62,7 +62,14 @@ const SidebarView = ({
             onClick={onClose}
           >
             <Icon className="w-5 h-5" />
-            {label}
+            {path === '/pedidosya' ? (
+              <>
+                Catálogo
+                <img src="/pedidosya-icon.png" alt="PedidosYa" className="pedidosya-icon" />
+              </>
+            ) : (
+              label
+            )}
             {path === '/dashboard' && notifCount > 0 && (
               <span className="nav-stock-badge">
                 {notifCount > 99 ? '99+' : notifCount}

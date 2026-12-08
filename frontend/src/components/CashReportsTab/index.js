@@ -5,6 +5,7 @@ import { API } from '../../App';
 import { formatAmount, parseApiDate } from '../../lib/utils';
 import { Eye, Archive, Building2, User } from 'lucide-react';
 import Pagination from '../Pagination';
+import DropdownSelect from '../ui/DropdownSelect';
 
 const CashReportsTab = () => {
   const navigate = useNavigate();
@@ -81,39 +82,31 @@ const CashReportsTab = () => {
 
       {/* Filtros */}
       {(branches.length > 1 || users.length > 0) && (
-        <div className="bg-white rounded-lg shadow p-4 mb-6">
+        <div className="bg-white rounded-2xl shadow p-4 mb-6">
           <div className="flex flex-wrap gap-3 items-center">
             {branches.length > 1 && (
-              <div className="flex items-center gap-2">
-                <Building2 className="w-4 h-4 text-gray-400" />
-                <select
-                  className="form-select"
-                  style={{ width: 'auto', minWidth: '160px' }}
-                  value={branchFilter}
-                  onChange={e => { setBranchFilter(e.target.value); setPage(1); }}
-                >
-                  <option value="">Todas las sucursales</option>
-                  {branches.map(b => (
-                    <option key={b.id} value={b.id}>{b.nombre}</option>
-                  ))}
-                </select>
-              </div>
+              <DropdownSelect
+                icon={Building2}
+                value={branchFilter}
+                onChange={(v) => { setBranchFilter(v); setPage(1); }}
+                minWidth="12rem"
+                options={[
+                  { value: '', label: 'Todas las sucursales', isDefault: true, triggerLabel: 'Sucursal', icon: Building2 },
+                  ...branches.map(b => ({ value: b.id, label: b.nombre, icon: Building2 })),
+                ]}
+              />
             )}
             {users.length > 0 && (
-              <div className="flex items-center gap-2">
-                <User className="w-4 h-4 text-gray-400" />
-                <select
-                  className="form-select"
-                  style={{ width: 'auto', minWidth: '160px' }}
-                  value={userFilter}
-                  onChange={e => { setUserFilter(e.target.value); setPage(1); }}
-                >
-                  <option value="">Todos los usuarios</option>
-                  {users.map(u => (
-                    <option key={u.id} value={u.id}>{u.nombre}</option>
-                  ))}
-                </select>
-              </div>
+              <DropdownSelect
+                icon={User}
+                value={userFilter}
+                onChange={(v) => { setUserFilter(v); setPage(1); }}
+                minWidth="12rem"
+                options={[
+                  { value: '', label: 'Todos los usuarios', isDefault: true, triggerLabel: 'Usuario', icon: User },
+                  ...users.map(u => ({ value: u.id, label: u.nombre, icon: User })),
+                ]}
+              />
             )}
           </div>
         </div>

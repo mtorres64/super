@@ -586,6 +586,7 @@ const ALL_MODULES = [
   { id: 'multi_sucursal',label: 'Multi-sucursal' },
   { id: 'configuracion', label: 'Configuración' },
   { id: 'notificaciones',label: 'Notificaciones' },
+  { id: 'pedidosya',     label: 'Catálogo PedidosYa' },
 ];
 
 const PLAN_MODULES_DEF = {

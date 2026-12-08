@@ -22,6 +22,15 @@ import {
 } from 'recharts';
 import ProductMovementsModal from './ProductMovementsModal';
 import AutocompleteSelect from '../ui/AutocompleteSelect';
+import DropdownSelect from '../ui/DropdownSelect';
+
+const DATE_FILTER_OPTIONS = [
+  { value: 'today', label: 'Hoy', icon: Calendar },
+  { value: 'week', label: 'Última semana', icon: Calendar },
+  { value: 'month', label: 'Último mes', icon: Calendar },
+  { value: 'all', label: 'Todas las fechas', icon: Calendar },
+  { value: 'custom', label: 'Rango personalizado', icon: Calendar },
+];
 
 const ProductsSoldReportView = ({
   pagedItems,
@@ -92,7 +101,7 @@ const ProductsSoldReportView = ({
       </div>
 
       {/* Filtros */}
-      <div className="bg-white rounded-lg shadow p-6 mb-6">
+      <div className="bg-white rounded-2xl shadow p-6 mb-6">
         <div className="flex items-center gap-4 flex-wrap">
           <div className="flex items-center gap-2">
             <Filter className="w-4 h-4 text-gray-500" />
@@ -101,19 +110,14 @@ const ProductsSoldReportView = ({
 
           {/* Período */}
           <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
-            <Calendar className="w-4 h-4 text-gray-400 flex-shrink-0" />
-            <select
-              className="form-select flex-shrink-0"
-              style={{ width: '13rem' }}
+            <DropdownSelect
+              icon={Calendar}
               value={dateFilter}
-              onChange={(e) => setDateFilter(e.target.value)}
-            >
-              <option value="today">Hoy</option>
-              <option value="week">Última semana</option>
-              <option value="month">Último mes</option>
-              <option value="all">Todas las fechas</option>
-              <option value="custom">Rango personalizado</option>
-            </select>
+              onChange={setDateFilter}
+              options={DATE_FILTER_OPTIONS}
+              minWidth="13rem"
+              className="flex-shrink-0"
+            />
             {dateFilter === 'custom' && (
               <>
                 <DatePickerInput value={customDateFrom} onChange={setCustomDateFrom} style={{ width: '9rem' }} />
@@ -124,35 +128,29 @@ const ProductsSoldReportView = ({
 
           {/* Sucursal */}
           {branches.length > 1 && (
-            <div className="flex items-center gap-2">
-              <Building2 className="w-4 h-4 text-gray-400" />
-              <select
-                className="form-select"
-                value={branchFilter}
-                onChange={(e) => setBranchFilter(e.target.value)}
-              >
-                <option value="all">Todas las sucursales</option>
-                {branches.map(b => (
-                  <option key={b.id} value={b.id}>{b.nombre}</option>
-                ))}
-              </select>
-            </div>
+            <DropdownSelect
+              icon={Building2}
+              value={branchFilter}
+              onChange={setBranchFilter}
+              minWidth="12rem"
+              options={[
+                { value: 'all', label: 'Todas las sucursales', isDefault: true, triggerLabel: 'Sucursal', icon: Building2 },
+                ...branches.map(b => ({ value: b.id, label: b.nombre, icon: Building2 })),
+              ]}
+            />
           )}
 
           {/* Categoría */}
-          <div className="flex items-center gap-2">
-            <Tag className="w-4 h-4 text-gray-400" />
-            <select
-              className="form-select"
-              value={categoriaFilter}
-              onChange={(e) => setCategoriaFilter(e.target.value)}
-            >
-              <option value="all">Todas las categorías</option>
-              {categorias.map(c => (
-                <option key={c.id} value={c.id}>{c.nombre}</option>
-              ))}
-            </select>
-          </div>
+          <DropdownSelect
+            icon={Tag}
+            value={categoriaFilter}
+            onChange={setCategoriaFilter}
+            minWidth="12rem"
+            options={[
+              { value: 'all', label: 'Todas las categorías', isDefault: true, triggerLabel: 'Categoría', icon: Tag },
+              ...categorias.map(c => ({ value: c.id, label: c.nombre, icon: Tag })),
+            ]}
+          />
 
           {/* Producto */}
           <AutocompleteSelect
@@ -206,7 +204,7 @@ const ProductsSoldReportView = ({
 
       {/* Gráfico top 10 */}
       {topProductos.length > 0 && (
-        <div className="bg-white rounded-lg shadow p-6 mb-6">
+        <div className="bg-white rounded-2xl shadow p-6 mb-6">
           <h3 className="text-lg font-semibold text-gray-900 mb-4">Top 10 — Más vendidos (unidades)</h3>
           <ResponsiveContainer width="100%" height={260}>
             <BarChart

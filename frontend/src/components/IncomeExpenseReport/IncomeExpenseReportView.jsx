@@ -1,6 +1,13 @@
 import React, { useState, useEffect } from 'react';
-import { Scale, TrendingUp, TrendingDown, Wallet, Calendar, RotateCcw } from 'lucide-react';
+import { Scale, TrendingUp, TrendingDown, Wallet, Calendar, RotateCcw, Building2 } from 'lucide-react';
 import DatePickerInput from '../ui/DatePickerInput';
+import DropdownSelect from '../ui/DropdownSelect';
+
+const DATE_FILTER_OPTIONS = [
+  { value: 'month', label: 'Este mes', icon: Calendar },
+  { value: 'year', label: 'Este año', icon: Calendar },
+  { value: 'custom', label: 'Rango personalizado', icon: Calendar },
+];
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip,
   ResponsiveContainer, Legend, ReferenceLine,
@@ -35,7 +42,7 @@ const CustomTooltip = ({ active, payload, label, formatMoney }) => {
 };
 
 const StatCard = ({ icon: Icon, label, value, color }) => (
-  <div className="rounded-lg shadow p-4 flex items-center gap-4" style={{ background: 'color-mix(in srgb, var(--primary) 3%, white)' }}>
+  <div className="rounded-2xl shadow p-4 flex items-center gap-4" style={{ background: 'color-mix(in srgb, var(--primary) 3%, white)' }}>
     <div className={`w-10 h-10 rounded-lg flex items-center justify-center flex-shrink-0 ${color}`}>
       <Icon className="w-5 h-5" />
     </div>
@@ -89,20 +96,17 @@ const IncomeExpenseReportView = ({
       </div>
 
       {/* Filtros */}
-      <div className="bg-white rounded-lg shadow p-4 mb-6">
+      <div className="bg-white rounded-2xl shadow p-4 mb-6">
         <div className="flex flex-wrap gap-3 items-end">
           <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
-            <Calendar className="w-4 h-4 text-gray-400 flex-shrink-0" />
-            <select
-              className="form-select flex-shrink-0"
-              style={{ width: '13rem' }}
+            <DropdownSelect
+              icon={Calendar}
               value={dateFilter}
-              onChange={e => setDateFilter(e.target.value)}
-            >
-              <option value="month">Este mes</option>
-              <option value="year">Este año</option>
-              <option value="custom">Rango personalizado</option>
-            </select>
+              onChange={setDateFilter}
+              options={DATE_FILTER_OPTIONS}
+              minWidth="13rem"
+              className="flex-shrink-0"
+            />
             {dateFilter === 'custom' && (
               <>
                 <DatePickerInput value={customDateFrom} onChange={setCustomDateFrom} style={{ width: '9rem' }} />
@@ -114,17 +118,16 @@ const IncomeExpenseReportView = ({
           {branches.length > 0 && (
             <div>
               <label className="form-label mb-1">Sucursal</label>
-              <select
-                className="form-select"
-                style={{ width: 'auto', minWidth: '140px' }}
+              <DropdownSelect
+                icon={Building2}
                 value={branchFilter}
-                onChange={e => setBranchFilter(e.target.value)}
-              >
-                <option value="all">Todas</option>
-                {branches.filter(b => b.activo).map(b => (
-                  <option key={b.id} value={b.id}>{b.nombre}</option>
-                ))}
-              </select>
+                onChange={setBranchFilter}
+                minWidth="11rem"
+                options={[
+                  { value: 'all', label: 'Todas', isDefault: true, triggerLabel: 'Sucursal', icon: Building2 },
+                  ...branches.filter(b => b.activo).map(b => ({ value: b.id, label: b.nombre, icon: Building2 })),
+                ]}
+              />
             </div>
           )}
           <button onClick={onResetFilters} className="btn btn-secondary btn-sm flex items-center gap-1.5 flex-shrink-0 ml-auto" title="Restablecer filtros">
@@ -163,7 +166,7 @@ const IncomeExpenseReportView = ({
           </div>
 
           {/* Gráfico */}
-          <div className="bg-white rounded-lg shadow p-6 mb-6">
+          <div className="bg-white rounded-2xl shadow p-6 mb-6">
             <h3 className="text-base font-semibold text-gray-700 mb-4">
               Comparativa de ingresos y egresos
             </h3>
@@ -191,7 +194,7 @@ const IncomeExpenseReportView = ({
 
           {/* Tabla mensual */}
           {data.meses.length > 0 && (
-            <div className="bg-white rounded-lg shadow overflow-hidden">
+            <div className="bg-white rounded-2xl shadow overflow-hidden">
               <div className="px-4 py-3 border-b border-gray-200">
                 <h3 className="text-base font-semibold text-gray-700">Detalle mensual</h3>
               </div>

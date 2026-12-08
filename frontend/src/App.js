@@ -26,6 +26,7 @@ import StockAlerts from './components/StockAlerts';
 import Notificaciones from './components/Notificaciones';
 import Manual from './components/Manual';
 import CustomerManagement from './components/CustomerManagement';
+import PedidosYa from './components/PedidosYa';
 import { Toaster } from './components/ui/sonner';
 import { toast } from 'sonner';
 import BranchSelectionModal from './components/BranchSelectionModal';
@@ -616,6 +617,14 @@ function App() {
               element={
                 <ProtectedRoute allowedRoles={['admin']} modulo="inventario">
                   <BranchManagement />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/pedidosya"
+              element={
+                <ProtectedRoute allowedRoles={['admin']} modulo="pedidosya">
+                  <PedidosYa />
                 </ProtectedRoute>
               }
             />

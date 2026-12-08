@@ -13,10 +13,19 @@ import {
   RotateCcw,
 } from 'lucide-react';
 import SortIcon from '../ui/SortIcon';
+import DropdownSelect from '../ui/DropdownSelect';
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip,
   ResponsiveContainer
 } from 'recharts';
+
+const DATE_FILTER_OPTIONS = [
+  { value: 'today', label: 'Hoy', icon: Calendar },
+  { value: 'week', label: 'Última semana', icon: Calendar },
+  { value: 'month', label: 'Último mes', icon: Calendar },
+  { value: 'all', label: 'Todas', icon: Calendar },
+  { value: 'custom', label: 'Rango personalizado', icon: Calendar },
+];
 
 const PurchasesReportView = ({
   filteredCompras,
@@ -75,7 +84,7 @@ const PurchasesReportView = ({
       </div>
 
       {/* Filtros */}
-      <div className="bg-white rounded-lg shadow p-6 mb-6">
+      <div className="bg-white rounded-2xl shadow p-6 mb-6">
         <div className="flex items-center gap-4 flex-wrap">
           <div className="flex items-center gap-2">
             <Filter className="w-4 h-4 text-gray-500" />
@@ -83,50 +92,39 @@ const PurchasesReportView = ({
           </div>
 
           {/* Filtro sucursal */}
-          <div className="flex items-center gap-2">
-            <Building2 className="w-4 h-4 text-gray-400" />
-            <select
-              className="form-select"
-              value={branchFilter}
-              onChange={(e) => setBranchFilter(e.target.value)}
-            >
-              <option value="all">Todas las sucursales</option>
-              {branches.map(branch => (
-                <option key={branch.id} value={branch.id}>{branch.nombre}</option>
-              ))}
-            </select>
-          </div>
+          <DropdownSelect
+            icon={Building2}
+            value={branchFilter}
+            onChange={setBranchFilter}
+            minWidth="12rem"
+            options={[
+              { value: 'all', label: 'Todas las sucursales', isDefault: true, triggerLabel: 'Sucursal', icon: Building2 },
+              ...branches.map(branch => ({ value: branch.id, label: branch.nombre, icon: Building2 })),
+            ]}
+          />
 
           {/* Filtro proveedor */}
-          <div className="flex items-center gap-2">
-            <Truck className="w-4 h-4 text-gray-400" />
-            <select
-              className="form-select"
-              value={proveedorFilter}
-              onChange={(e) => setProveedorFilter(e.target.value)}
-            >
-              <option value="all">Todos los proveedores</option>
-              {proveedores.map(prov => (
-                <option key={prov.id} value={prov.id}>{prov.nombre}</option>
-              ))}
-            </select>
-          </div>
+          <DropdownSelect
+            icon={Truck}
+            value={proveedorFilter}
+            onChange={setProveedorFilter}
+            minWidth="12rem"
+            options={[
+              { value: 'all', label: 'Todos los proveedores', isDefault: true, triggerLabel: 'Proveedor', icon: Truck },
+              ...proveedores.map(prov => ({ value: prov.id, label: prov.nombre, icon: Truck })),
+            ]}
+          />
 
           {/* Filtro fecha */}
           <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
-            <Calendar className="w-4 h-4 text-gray-400 flex-shrink-0" />
-            <select
-              className="form-select flex-shrink-0"
-              style={{ width: '13rem' }}
+            <DropdownSelect
+              icon={Calendar}
               value={dateFilter}
-              onChange={(e) => setDateFilter(e.target.value)}
-            >
-              <option value="today">Hoy</option>
-              <option value="week">Última semana</option>
-              <option value="month">Último mes</option>
-              <option value="all">Todas</option>
-              <option value="custom">Rango personalizado</option>
-            </select>
+              onChange={setDateFilter}
+              options={DATE_FILTER_OPTIONS}
+              minWidth="13rem"
+              className="flex-shrink-0"
+            />
             {dateFilter === 'custom' && (
               <>
                 <DatePickerInput value={customDateFrom} onChange={setCustomDateFrom} style={{ width: '9rem' }} />
@@ -175,7 +173,7 @@ const PurchasesReportView = ({
       {filteredCompras.length > 0 && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
           {/* Compras por día */}
-          <div className="bg-white rounded-lg shadow p-6">
+          <div className="bg-white rounded-2xl shadow p-6">
             <h3 className="text-lg font-semibold text-gray-900 mb-4">Compras por Día</h3>
             <ResponsiveContainer width="100%" height={220}>
               <BarChart data={dailyData} margin={{ top: 5, right: 20, left: 0, bottom: 5 }}>
@@ -190,7 +188,7 @@ const PurchasesReportView = ({
 
           {/* Top proveedores */}
           {topProveedores.length > 0 && (
-            <div className="bg-white rounded-lg shadow p-6">
+            <div className="bg-white rounded-2xl shadow p-6">
               <h3 className="text-lg font-semibold text-gray-900 mb-4">Top Proveedores</h3>
               <ResponsiveContainer width="100%" height={220}>
                 <BarChart
@@ -212,7 +210,7 @@ const PurchasesReportView = ({
 
       {/* Desglose por sucursal */}
       {branchFilter === 'all' && Object.keys(stats.byBranch).length > 1 && (
-        <div className="bg-white rounded-lg shadow p-6 mb-6">
+        <div className="bg-white rounded-2xl shadow p-6 mb-6">
           <h3 className="text-lg font-semibold text-gray-900 mb-4 flex items-center gap-2">
             <Building2 className="w-5 h-5 text-gray-500" />
             Compras por Sucursal
@@ -236,7 +234,7 @@ const PurchasesReportView = ({
 
       {/* Desglose por proveedor */}
       {proveedorFilter === 'all' && Object.keys(stats.byProveedor).length > 0 && (
-        <div className="bg-white rounded-lg shadow p-6 mb-6">
+        <div className="bg-white rounded-2xl shadow p-6 mb-6">
           <h3 className="text-lg font-semibold text-gray-900 mb-4 flex items-center gap-2">
             <Truck className="w-5 h-5 text-gray-500" />
             Compras por Proveedor

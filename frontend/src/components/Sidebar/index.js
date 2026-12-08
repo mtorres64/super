@@ -11,6 +11,7 @@ import {
   Building2,
   ShoppingBag,
   Users,
+  Store,
 } from 'lucide-react';
 import SidebarView from './SidebarView';
 
@@ -70,6 +71,13 @@ const menuItems = [
     icon: Building2,
     roles: ['admin'],
     modulo: 'inventario',
+  },
+  {
+    path: '/pedidosya',
+    label: 'Catálogo PedidosYa',
+    icon: Store,
+    roles: ['admin'],
+    modulo: 'pedidosya',
   },
 ];
 

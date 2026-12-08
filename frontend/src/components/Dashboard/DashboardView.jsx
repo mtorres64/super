@@ -19,6 +19,7 @@ import {
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer
 } from 'recharts';
+import DropdownSelect from '../ui/DropdownSelect';
 
 const ICON_MAP = {
   ShoppingBag,
@@ -260,7 +261,7 @@ const DashboardView = ({
               <Link
                 key={index}
                 to={action.href}
-                className="group block p-6 rounded-lg shadow hover:shadow-md transition-shadow"
+                className="group block p-6 rounded-2xl shadow hover:shadow-md transition-shadow"
                 style={{ background: 'color-mix(in srgb, var(--primary) 3%, white)' }}
               >
                 <div className="flex items-center">
@@ -284,22 +285,21 @@ const DashboardView = ({
 
       {/* Gráfico ventas diarias - Solo admin y supervisor */}
       {['admin', 'supervisor'].includes(user?.rol) && (
-        <div className="flex-1 bg-white rounded-lg shadow p-6 flex flex-col" style={{ minHeight: 280 }}>
+        <div className="flex-1 bg-white rounded-2xl shadow p-6 flex flex-col" style={{ minHeight: 280 }}>
           <div className="flex items-center justify-between mb-4 flex-wrap gap-3">
             <h2 className="text-xl font-semibold text-gray-900">Ventas por día</h2>
             <div className="flex items-center gap-3 flex-wrap">
               {branches.length > 1 && (
-                <select
+                <DropdownSelect
+                  icon={Building2}
                   value={branchFiltro || 'todas'}
-                  onChange={e => setBranchFiltro(e.target.value)}
-                  className="text-sm border border-gray-200 rounded-lg px-3 py-1.5 text-gray-600 bg-white focus:outline-none focus:ring-1"
-                  style={{ focusRingColor: primaryColor }}
-                >
-                  <option value="todas">Todas las sucursales</option>
-                  {branches.map(b => (
-                    <option key={b.id} value={b.id}>{b.nombre}</option>
-                  ))}
-                </select>
+                  onChange={setBranchFiltro}
+                  minWidth="11rem"
+                  options={[
+                    { value: 'todas', label: 'Todas las sucursales', isDefault: true, triggerLabel: 'Sucursal', icon: Building2 },
+                    ...branches.map(b => ({ value: b.id, label: b.nombre, icon: Building2 })),
+                  ]}
+                />
               )}
               <div className="flex gap-2">
                 {[30, 60].map(d => (
@@ -353,7 +353,7 @@ const DashboardView = ({
 
       {/* Recent Activity for Cajeros */}
       {user?.rol === 'cajero' && (
-        <div className="bg-white rounded-lg shadow p-6">
+        <div className="bg-white rounded-2xl shadow p-6">
           <h2 className="text-xl font-semibold text-gray-900 mb-4">
             Información del Sistema
           </h2>

@@ -24,6 +24,15 @@ import TicketModal from '../TicketModal';
 import SortIcon from '../ui/SortIcon';
 import DatePickerInput from '../ui/DatePickerInput';
 import SearchInput from '../ui/SearchInput';
+import DropdownSelect from '../ui/DropdownSelect';
+
+const DATE_FILTER_OPTIONS = [
+  { value: 'today', label: 'Hoy', icon: Calendar },
+  { value: 'week', label: 'Última semana', icon: Calendar },
+  { value: 'month', label: 'Último mes', icon: Calendar },
+  { value: 'all', label: 'Todas (último año)', icon: Calendar },
+  { value: 'custom', label: 'Rango personalizado', icon: Calendar },
+];
 
 const SalesReportsView = ({
   loading,
@@ -135,7 +144,7 @@ const SalesReportsView = ({
       </div>
 
       {/* Filtros */}
-      <div className="bg-white rounded-lg shadow p-6 mb-6">
+      <div className="bg-white rounded-2xl shadow p-6 mb-6">
         <div className="flex items-center gap-4 flex-wrap">
           <div className="flex items-center gap-2">
             <Filter className="w-4 h-4 text-gray-500" />
@@ -151,19 +160,16 @@ const SalesReportsView = ({
               </span>
             </div>
           ) : canFilterByUser && users.length > 0 && (
-            <div className="flex items-center gap-2">
-              <User className="w-4 h-4 text-gray-400" />
-              <select
-                className="form-select"
-                value={userFilter}
-                onChange={(e) => onSetUserFilter(e.target.value)}
-              >
-                <option value="all">Todos los usuarios</option>
-                {users.map(u => (
-                  <option key={u.id} value={u.id}>{u.nombre}</option>
-                ))}
-              </select>
-            </div>
+            <DropdownSelect
+              icon={User}
+              value={userFilter}
+              onChange={onSetUserFilter}
+              minWidth="12rem"
+              options={[
+                { value: 'all', label: 'Todos los usuarios', isDefault: true, triggerLabel: 'Usuario', icon: User },
+                ...users.map(u => ({ value: u.id, label: u.nombre, icon: User })),
+              ]}
+            />
           )}
 
           {/* Filtro sucursal */}
@@ -175,37 +181,29 @@ const SalesReportsView = ({
               </span>
             </div>
           ) : (
-            <div className="flex items-center gap-2">
-              <Building2 className="w-4 h-4 text-gray-400" />
-              <select
-                className="form-select"
-                value={branchFilter}
-                onChange={(e) => onSetBranchFilter(e.target.value)}
-              >
-                <option value="all">Todas las sucursales</option>
-                <option value="global">Sin sucursal</option>
-                {branches.map(branch => (
-                  <option key={branch.id} value={branch.id}>{branch.nombre}</option>
-                ))}
-              </select>
-            </div>
+            <DropdownSelect
+              icon={Building2}
+              value={branchFilter}
+              onChange={onSetBranchFilter}
+              minWidth="12rem"
+              options={[
+                { value: 'all', label: 'Todas las sucursales', isDefault: true, triggerLabel: 'Sucursal', icon: Building2 },
+                { value: 'global', label: 'Sin sucursal', icon: Building2 },
+                ...branches.map(branch => ({ value: branch.id, label: branch.nombre, icon: Building2 })),
+              ]}
+            />
           )}
 
           {/* Filtro fecha */}
           <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
-            <Calendar className="w-4 h-4 text-gray-400 flex-shrink-0" />
-            <select
-              className="form-select flex-shrink-0"
-              style={{ width: '13rem' }}
+            <DropdownSelect
+              icon={Calendar}
               value={dateFilter}
-              onChange={(e) => onSetDateFilter(e.target.value)}
-            >
-              <option value="today">Hoy</option>
-              <option value="week">Última semana</option>
-              <option value="month">Último mes</option>
-              <option value="all">Todas (último año)</option>
-              <option value="custom">Rango personalizado</option>
-            </select>
+              onChange={onSetDateFilter}
+              options={DATE_FILTER_OPTIONS}
+              minWidth="13rem"
+              className="flex-shrink-0"
+            />
             {dateFilter === 'custom' && (
               <>
                 <DatePickerInput value={customDateFrom} onChange={onSetCustomDateFrom} style={{ width: '9rem' }} />
@@ -254,7 +252,7 @@ const SalesReportsView = ({
       {totalCount > 0 && (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-6">
           {/* Ventas por día */}
-          <div className="bg-white rounded-lg shadow p-6">
+          <div className="bg-white rounded-2xl shadow p-6">
             <h3 className="text-lg font-semibold text-gray-900 mb-4">Ventas por Día</h3>
             <ResponsiveContainer width="100%" height={220}>
               <BarChart data={dailyData} margin={{ top: 5, right: 20, left: 0, bottom: 5 }}>
@@ -269,7 +267,7 @@ const SalesReportsView = ({
 
           {/* Métodos de pago */}
           {paymentPieData.length > 0 && (
-            <div className="bg-white rounded-lg shadow p-6">
+            <div className="bg-white rounded-2xl shadow p-6">
               <h3 className="text-lg font-semibold text-gray-900 mb-4">Distribución por Método de Pago</h3>
               <ResponsiveContainer width="100%" height={220}>
                 <PieChart>
@@ -296,7 +294,7 @@ const SalesReportsView = ({
 
           {/* Top 5 productos más vendidos */}
           {topProducts.length > 0 && (
-            <div className="bg-white rounded-lg shadow p-6">
+            <div className="bg-white rounded-2xl shadow p-6">
               <h3 className="text-lg font-semibold text-gray-900 mb-4">Top 5 Productos Más Vendidos</h3>
               <ResponsiveContainer width="100%" height={220}>
                 <BarChart data={topProducts} layout="vertical" margin={{ top: 5, right: 40, left: 10, bottom: 5 }}>
@@ -314,7 +312,7 @@ const SalesReportsView = ({
 
       {/* Desglose por sucursal (solo cuando no hay filtro de sucursal) */}
       {branchFilter === 'all' && Object.keys(stats.branchStats).length > 1 && (
-        <div className="bg-white rounded-lg shadow p-6 mb-6">
+        <div className="bg-white rounded-2xl shadow p-6 mb-6">
           <h3 className="text-lg font-semibold text-gray-900 mb-4 flex items-center gap-2">
             <Building2 className="w-5 h-5 text-gray-500" />
             Ventas por Sucursal
@@ -338,7 +336,7 @@ const SalesReportsView = ({
 
       {/* Métodos de pago */}
       {Object.keys(stats.paymentMethods).length > 0 && (
-        <div className="bg-white rounded-lg shadow p-6 mb-6">
+        <div className="bg-white rounded-2xl shadow p-6 mb-6">
           <h3 className="text-lg font-semibold text-gray-900 mb-4">Métodos de Pago</h3>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             {Object.entries(stats.paymentMethods).map(([method, data]) => (

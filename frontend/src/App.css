@@ -547,6 +547,25 @@ body {
   background: #b91c1c;
 }
 
+.btn-delete-light {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  width: 30px;
+  height: 30px;
+  border-radius: var(--radius-md);
+  background: #fef2f2;
+  color: #b91c1c;
+  border: 1.5px solid #fecaca;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.btn-delete-light:hover {
+  background: #fee2e2;
+}
+
 /* ================================================
    DASHBOARD
    ================================================ */
@@ -559,7 +578,7 @@ body {
 
 .stat-card {
   background: color-mix(in srgb, var(--primary) 3%, white);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-xl);
   padding: 1.25rem 1.5rem;
   border: none;
   box-shadow: var(--shadow-sm);
@@ -1749,6 +1768,26 @@ html.dark .invoice-section-btn:hover {
   font-weight: 600;
 }
 
+.pedidosya-icon {
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+  margin-left: auto;
+}
+
+.pedidosya-brand {
+  color: #F70050;
+}
+
+.pedidosya-icon-inline {
+  width: 1em;
+  height: 1em;
+  border-radius: 0.2em;
+  display: inline-block;
+  vertical-align: -0.1em;
+  margin-left: 0.4rem;
+}
+
 .sidebar-footer {
   border-top: 1px solid var(--border-color);
   padding: 0.875rem 1rem;
@@ -2896,6 +2935,7 @@ html.dark .pos-mobile-tabs { background: #1e1e1e; }
 html.dark .nav-item.active {
   background: #121212;
 }
+
 
 html.dark .ticket-line,
 html.dark .ticket-footer,

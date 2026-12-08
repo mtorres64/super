@@ -1,9 +1,10 @@
 from fastapi import FastAPI, APIRouter, HTTPException, Depends, status, UploadFile, File, Query, Request, Body
 from fastapi.responses import StreamingResponse
-from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials, HTTPBasic, HTTPBasicCredentials
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
+from pymongo import UpdateOne
 import os
 import io
 import csv
@@ -22,10 +23,12 @@ import jwt
 from passlib.hash import bcrypt
 from enum import Enum
 import base64
+import secrets
 from openpyxl import Workbook
 import mercadopago
 import httpx
 import asyncio
+import time
 import random
 import smtplib
 from email.mime.multipart import MIMEMultipart
@@ -425,6 +428,7 @@ MODULES: dict[str, str] = {
     "multi_sucursal":"Multi-sucursal",
     "configuracion": "Configuración",
     "notificaciones":"Notificaciones",
+    "pedidosya":     "Catálogo PedidosYa",
 }
 
 PLAN_MODULES: dict[str, list[str]] = {
@@ -731,6 +735,7 @@ class BranchProduct(BaseModel):
     stock_minimo: int = 10
     margen: Optional[float] = None
     costo: Optional[float] = None
+    margen_pedidosya: Optional[float] = None
     activo: bool = True
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
@@ -1293,6 +1298,20 @@ def require_role(required_roles: List[UserRole]):
             raise HTTPException(status_code=403, detail="Insufficient permissions")
         return user
     return role_checker
+
+def require_modulo(modulo_id: str):
+    """Exige rol admin y que el módulo esté activo para la empresa (defensa en profundidad:
+    el frontend ya oculta la navegación, pero esto evita que alguien le pegue directo a la API)."""
+    async def checker(user: User = Depends(require_role([UserRole.ADMIN]))):
+        suscripcion = await db.suscripciones.find_one({"empresa_id": user.empresa_id})
+        plan_tier = (suscripcion or {}).get("plan_tier", "profesional")
+        modules_extra = (suscripcion or {}).get("modules_extra", [])
+        modules_removidos = (suscripcion or {}).get("modules_removidos", [])
+        activos = calcular_modules_activos(plan_tier, modules_extra, modules_removidos)
+        if modulo_id not in activos:
+            raise HTTPException(status_code=403, detail="Este módulo no está habilitado para tu cuenta")
+        return user
+    return checker
 
 # ─────────────────────────────────────────────
 # AUDITORÍA (logs del sistema) — multitenant: todo registro y consulta lleva empresa_id
@@ -7770,10 +7789,982 @@ async def reintentar_cae_nc(
         )
         raise HTTPException(status_code=503, detail=f"Error al obtener CAE para NC: {e}")
 
+
+# ─────────────────────────────────────────────
+# INTEGRACIÓN PEDIDOSYA (Partner API de catálogo) — configuración y credenciales por tenant
+# ─────────────────────────────────────────────
+
+class PedidosYaVendorMap(BaseModel):
+    branch_id: str
+    vendor_id: str
+
+class PedidosYaConfig(BaseModel):
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    empresa_id: str
+    chain_id: Optional[str] = None
+    environment: str = "production"              # "production" | "sandbox"
+    client_id: Optional[str] = None
+    client_secret_encrypted: Optional[str] = None    # cifrado con Fernet (igual que AFIP)
+    webhook_secret_encrypted: Optional[str] = None
+    vendors: List[PedidosYaVendorMap] = Field(default_factory=list)  # mapeo sucursal -> vendor_id
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    updated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+class PedidosYaConfigUpdate(BaseModel):
+    chain_id: Optional[str] = None
+    environment: Optional[str] = None
+    client_id: Optional[str] = None
+    client_secret: Optional[str] = None       # si se omite/vacío, se conserva el actual
+    webhook_secret: Optional[str] = None      # idem
+    vendors: Optional[List[PedidosYaVendorMap]] = None
+
+class PedidosYaToggleRequest(BaseModel):
+    branch_id: str
+    product_id: str
+    activo: bool
+
+class PedidosYaPrecioRequest(BaseModel):
+    branch_id: str
+    product_id: str
+    precio: float
+
+class PedidosYaPrecioAltaRequest(BaseModel):
+    branch_id: str
+    product_id: str
+    precio: float
+
+class PedidosYaAltaRequest(BaseModel):
+    branch_id: str
+    product_id: str
+
+class PedidosYaBulkAltaRequest(BaseModel):
+    branch_id: str
+    aplicar_a_todos: bool = False
+    product_ids: Optional[List[str]] = None  # usado cuando aplicar_a_todos=False
+    search: Optional[str] = None             # usado cuando aplicar_a_todos=True, mismos filtros que /productos
+    category_id: Optional[str] = None
+    kind: Optional[str] = None
+
+class PedidosYaBulkPrecioRequest(BaseModel):
+    branch_id: str
+    tipo: str  # "incrementar" | "decrementar"
+    valor: float  # porcentaje a aplicar sobre el precio actual en PedidosYa
+    aplicar_a_todos: bool = False
+    product_ids: Optional[List[str]] = None  # usado cuando aplicar_a_todos=False
+    search: Optional[str] = None             # usado cuando aplicar_a_todos=True, mismos filtros que /productos
+    category_id: Optional[str] = None
+    kind: Optional[str] = None
+    estado: Optional[str] = None
+
+class PedidosYaBulkToggleRequest(BaseModel):
+    branch_id: str
+    activo: bool
+    aplicar_a_todos: bool = False
+    product_ids: Optional[List[str]] = None
+    search: Optional[str] = None
+    category_id: Optional[str] = None
+    kind: Optional[str] = None
+    estado: Optional[str] = None
+
+PEDIDOSYA_HOSTS = {
+    "production": "https://pedidosya.partner.deliveryhero.io",
+    "sandbox": "https://sandbox.partner.deliveryhero.io",
+}
+
+# Cache de access_token en memoria por empresa (vive 2hs del lado de PedidosYa, igual que
+# un restart del proceso lo invalida igual, no hace falta persistirlo).
+_pedidosya_token_cache: dict = {}
+_pedidosya_catalog_cache: dict = {}  # f"{chain_id}|{vendor_id}|{environment}" -> (timestamp, (existentes, activos, precios))
+_pedidosya_catalog_locks: dict = {}  # misma clave -> asyncio.Lock, para no pedir el catálogo remoto en paralelo
+_PEDIDOSYA_CATALOG_CACHE_TTL = 20  # segundos
+
+def _pedidosya_base_url(environment: str) -> str:
+    return PEDIDOSYA_HOSTS.get(environment, PEDIDOSYA_HOSTS["production"])
+
+async def _get_pedidosya_config_or_400(empresa_id: str) -> dict:
+    cfg = await db.pedidosya_config.find_one({"empresa_id": empresa_id})
+    if not cfg or not cfg.get("chain_id") or not cfg.get("client_id") or not cfg.get("client_secret_encrypted"):
+        raise HTTPException(status_code=400, detail="PedidosYa no está configurado. Completá la configuración primero.")
+    return cfg
+
+async def _get_pedidosya_token(empresa_id: str, cfg: dict) -> str:
+    cached = _pedidosya_token_cache.get(empresa_id)
+    now = datetime.now(timezone.utc)
+    if cached and cached[1] > now:
+        return cached[0]
+
+    client_secret = decrypt_private_key(cfg["client_secret_encrypted"], SECRET_KEY).decode()
+    base_url = _pedidosya_base_url(cfg.get("environment", "production"))
+    try:
+        async with httpx.AsyncClient() as client_http:
+            resp = await client_http.post(
+                f"{base_url}/v2/oauth/token",
+                data={
+                    "grant_type": "client_credentials",
+                    "client_id": cfg["client_id"],
+                    "client_secret": client_secret,
+                },
+                timeout=15,
+            )
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"Error al conectar con PedidosYa: {e}")
+
+    if resp.status_code != 200:
+        raise HTTPException(status_code=502, detail=f"PedidosYa rechazó las credenciales ({resp.status_code}): {resp.text[:300]}")
+
+    token_data = resp.json()
+    token = token_data["access_token"]
+    expires_in = token_data.get("expires_in", 7200)
+    _pedidosya_token_cache[empresa_id] = (token, now + timedelta(seconds=max(0, expires_in - 60)))
+    return token
+
+def _pedidosya_vendor_id(cfg: dict, branch_id: str) -> str:
+    for v in cfg.get("vendors", []):
+        if v.get("branch_id") == branch_id:
+            return v.get("vendor_id")
+    raise HTTPException(status_code=400, detail="Esta sucursal no tiene un Vendor ID de PedidosYa configurado.")
+
+def _pedidosya_sku(codigo_barras: Optional[str]) -> Optional[str]:
+    """PedidosYa identifica los productos de su catálogo por SKU en formato GTIN-14: si nuestro
+    código de barras es numérico y más corto (EAN-8/EAN-13/UPC-A), lo completamos con ceros a la
+    izquierda para que matchee con lo que ellos tienen cargado."""
+    if not codigo_barras:
+        return codigo_barras
+    codigo = codigo_barras.strip()
+    if codigo.isdigit() and len(codigo) < 14:
+        return codigo.zfill(14)
+    return codigo
+
+def _calc_margen_pedidosya(precio_sucursal: Optional[float], precio_pedidosya: Optional[float]) -> Optional[int]:
+    """% de margen entre el precio de venta en la sucursal y el precio en PedidosYa (mismo criterio que
+    el margen costo/venta: (destino - base) / base * 100), redondeado a 0 decimales."""
+    if precio_sucursal is None or precio_pedidosya is None:
+        return None
+    try:
+        # El precio que devuelve el catálogo remoto de PedidosYa a veces viene como string.
+        precio_sucursal = float(precio_sucursal)
+        precio_pedidosya = float(precio_pedidosya)
+    except (TypeError, ValueError):
+        return None
+    if not precio_sucursal:
+        return None
+    return round((precio_pedidosya - precio_sucursal) / precio_sucursal * 100)
+
+async def _pedidosya_fetch_catalog_skus(cfg: dict, token: str, vendor_id: str) -> tuple:
+    """Versión cacheada (TTL corto) de _pedidosya_fetch_catalog_skus_raw.
+
+    El catálogo remoto de un vendor puede tener miles de productos paginados de 200 en 200, y varias
+    operaciones (listar productos, dar de alta, cambiar precios, el prefetch de la página siguiente)
+    llaman a esto para el mismo vendor en cuestión de segundos. Sin cache, cada una repetía todas las
+    páginas remotas desde cero. PedidosYa procesa los cambios de forma asíncrona (con su propio delay),
+    así que un TTL de unos segundos no empeora la consistencia real."""
+    key = f"{cfg['chain_id']}|{vendor_id}|{cfg.get('environment', 'production')}"
+    now = time.monotonic()
+    cached = _pedidosya_catalog_cache.get(key)
+    if cached and now - cached[0] < _PEDIDOSYA_CATALOG_CACHE_TTL:
+        return cached[1]
+
+    lock = _pedidosya_catalog_locks.setdefault(key, asyncio.Lock())
+    async with lock:
+        # Puede haberse completado mientras esperábamos el lock.
+        cached = _pedidosya_catalog_cache.get(key)
+        now = time.monotonic()
+        if cached and now - cached[0] < _PEDIDOSYA_CATALOG_CACHE_TTL:
+            return cached[1]
+        data = await _pedidosya_fetch_catalog_skus_raw(cfg, token, vendor_id)
+        _pedidosya_catalog_cache[key] = (time.monotonic(), data)
+        return data
+
+def _pedidosya_primer_imagen(product: dict) -> Optional[str]:
+    """Saca la URL de la primera imagen de un producto del catálogo de PedidosYa (campo "images"),
+    tolerando que cada elemento sea directamente una URL o un objeto con la URL adentro."""
+    for img in product.get("images") or []:
+        if isinstance(img, str) and img:
+            return img
+        if isinstance(img, dict):
+            url = img.get("url") or img.get("src") or img.get("image_url")
+            if url:
+                return url
+    return None
+
+async def _pedidosya_fetch_catalog_skus_raw(cfg: dict, token: str, vendor_id: str) -> tuple:
+    """Trae del catálogo remoto de PedidosYa los SKUs/códigos de barra de ese vendor.
+
+    Devuelve (existentes, activos, precios, imagenes). "existentes" son TODOS los SKUs que PedidosYa
+    ya conoce para este vendor (estén activos o no) — la API de catálogo solo permite ACTUALIZAR
+    productos que PedidosYa ya tiene cargados, nunca crearlos, así que esto es lo que determina si se
+    puede publicar un producto desde acá. "activos" es el subconjunto que hoy está activo en la tienda."""
+    base_url = _pedidosya_base_url(cfg.get("environment", "production"))
+    existentes = set()
+    activos = set()
+    precios = {}
+    imagenes = {}
+    page = 1
+    async with httpx.AsyncClient() as client_http:
+        while True:
+            resp = None
+            for intento in range(3):
+                resp = await client_http.get(
+                    f"{base_url}/v2/chains/{cfg['chain_id']}/vendors/{vendor_id}/catalog",
+                    params={"page": page, "page_size": 200},
+                    headers={"Authorization": f"Bearer {token}"},
+                    timeout=20,
+                )
+                if resp.status_code < 500:
+                    break
+                # Error transitorio del lado de PedidosYa (ya nos pasó varias veces con page_size alto):
+                # reintentamos un par de veces con backoff antes de darnos por vencidos.
+                if intento < 2:
+                    await asyncio.sleep(1.5 * (intento + 1))
+            if resp.status_code != 200:
+                raise HTTPException(status_code=502, detail=f"PedidosYa tuvo un error al leer su catálogo ({resp.status_code}). Probá de nuevo en unos segundos — a veces falla transitoriamente del lado de ellos.")
+            catalog_data = resp.json()
+            for p in catalog_data.get("products", []):
+                skus = [s for s in [p.get("sku")] + list(p.get("barcodes") or []) if s]
+                existentes.update(skus)
+                if p.get("active"):
+                    activos.update(skus)
+                precio = p.get("price")
+                if precio is not None:
+                    for s in skus:
+                        precios[s] = precio
+                imagen = _pedidosya_primer_imagen(p)
+                if imagen:
+                    for s in skus:
+                        imagenes[s] = imagen
+            total_pages = catalog_data.get("total_pages", 1)
+            if page >= total_pages:
+                break
+            page += 1
+    return existentes, activos, precios, imagenes
+
+
+pedidosya_router = APIRouter(prefix="/api/pedidosya")
+
+@pedidosya_router.get("/config")
+async def get_pedidosya_config(user: User = Depends(require_modulo("pedidosya"))):
+    """Configuración de PedidosYa de la empresa (sin exponer secretos)."""
+    cfg = await db.pedidosya_config.find_one({"empresa_id": user.empresa_id})
+    branches = await db.branches.find({"empresa_id": user.empresa_id, "activo": True}).sort("created_at", 1).to_list(100)
+    sucursales = [{"id": b["id"], "nombre": b["nombre"]} for b in branches]
+    if not cfg:
+        return {
+            "configurado": False,
+            "empresa_id": user.empresa_id,
+            "chain_id": None,
+            "environment": "production",
+            "client_id": None,
+            "tiene_client_secret": False,
+            "tiene_webhook_secret": False,
+            "vendors": [],
+            "sucursales": sucursales,
+        }
+    return {
+        "configurado": bool(cfg.get("chain_id") and cfg.get("client_id") and cfg.get("client_secret_encrypted")),
+        "empresa_id": user.empresa_id,
+        "chain_id": cfg.get("chain_id"),
+        "environment": cfg.get("environment", "production"),
+        "client_id": cfg.get("client_id"),
+        "tiene_client_secret": bool(cfg.get("client_secret_encrypted")),
+        "tiene_webhook_secret": bool(cfg.get("webhook_secret_encrypted")),
+        "vendors": cfg.get("vendors", []),
+        "sucursales": sucursales,
+    }
+
+@pedidosya_router.put("/config")
+async def save_pedidosya_config(data: PedidosYaConfigUpdate, user: User = Depends(require_modulo("pedidosya"))):
+    existing = await db.pedidosya_config.find_one({"empresa_id": user.empresa_id})
+    update = {"updated_at": datetime.now(timezone.utc)}
+
+    if data.chain_id is not None:
+        update["chain_id"] = data.chain_id.strip()
+    if data.environment is not None:
+        if data.environment not in ("production", "sandbox"):
+            raise HTTPException(status_code=400, detail="environment debe ser 'production' o 'sandbox'")
+        update["environment"] = data.environment
+    if data.client_id is not None:
+        update["client_id"] = data.client_id.strip()
+    if data.client_secret:
+        update["client_secret_encrypted"] = encrypt_private_key(data.client_secret.encode(), SECRET_KEY)
+    if data.webhook_secret:
+        update["webhook_secret_encrypted"] = encrypt_private_key(data.webhook_secret.encode(), SECRET_KEY)
+    if data.vendors is not None:
+        branch_ids = {b["id"] for b in await db.branches.find({"empresa_id": user.empresa_id}, {"id": 1}).to_list(1000)}
+        for v in data.vendors:
+            if v.branch_id not in branch_ids:
+                raise HTTPException(status_code=400, detail="Sucursal inválida en el mapeo de vendors")
+        update["vendors"] = [v.dict() for v in data.vendors]
+
+    if existing:
+        await db.pedidosya_config.update_one({"empresa_id": user.empresa_id}, {"$set": update})
+    else:
+        cfg = PedidosYaConfig(empresa_id=user.empresa_id, **{k: v for k, v in update.items() if k != "updated_at"})
+        await db.pedidosya_config.insert_one(cfg.dict())
+
+    _pedidosya_token_cache.pop(user.empresa_id, None)
+    return {"ok": True, "mensaje": "Configuración de PedidosYa guardada"}
+
+@pedidosya_router.post("/test")
+async def test_pedidosya_conexion(user: User = Depends(require_modulo("pedidosya"))):
+    """Verifica que las credenciales configuradas permitan obtener un access_token."""
+    cfg = await _get_pedidosya_config_or_400(user.empresa_id)
+    await _get_pedidosya_token(user.empresa_id, cfg)
+    return {"ok": True, "mensaje": "Conexión exitosa, token obtenido correctamente.", "environment": cfg.get("environment", "production")}
+
+def _pedidosya_build_products_query(empresa_id: str, search: Optional[str], category_id: Optional[str], kind: Optional[str]) -> dict:
+    query = {"empresa_id": empresa_id, "activo": True}
+    if search:
+        query["$or"] = _product_search_or(search)
+    if category_id:
+        query["categoria_id"] = category_id
+    if kind:
+        query["kind"] = kind
+    return query
+
+async def _pedidosya_build_catalog_items(empresa_id: str, branch_id: str, search: Optional[str], category_id: Optional[str], kind: Optional[str], estado: Optional[str], en_catalogo: Optional[str] = None) -> list:
+    """Arma la lista de productos de la sucursal cruzada con el catálogo remoto de PedidosYa (existe,
+    activo, precio, imagen, margen). La usan tanto el listado paginado como la exportación a Excel/CSV.
+
+    `estado` filtra por si está publicado/activo en PedidosYa ("publicado"/"no_publicado"). `en_catalogo`
+    es un filtro independiente ("si"/"no") por si el producto existe en el catálogo remoto de ese vendor,
+    aunque no esté activo — útil para separar "no existe en PedidosYa" de "existe pero está pausado"."""
+    cfg = await _get_pedidosya_config_or_400(empresa_id)
+    vendor_id = _pedidosya_vendor_id(cfg, branch_id)
+    token = await _get_pedidosya_token(empresa_id, cfg)
+    skus_existentes, skus_activos, precios_pedidosya, imagenes_pedidosya = await _pedidosya_fetch_catalog_skus(cfg, token, vendor_id)
+
+    query = _pedidosya_build_products_query(empresa_id, search, category_id, kind)
+    products = await db.products.find(query).to_list(None)
+    product_ids = [p.get("id") for p in products]
+    bps = await db.branch_products.find({
+        "product_id": {"$in": product_ids},
+        "branch_id": branch_id,
+        "empresa_id": empresa_id,
+    }).to_list(None)
+    bp_map = {bp["product_id"]: bp for bp in bps}
+
+    all_items = []
+    margen_updates = []
+    for p in products:
+        bp = bp_map.get(p.get("id"))
+        codigo = p.get("codigo_barras")
+        sku = _pedidosya_sku(codigo)
+        existe_en_pedidosya = bool(sku) and sku in skus_existentes
+        activo_pedidosya = bool(sku) and sku in skus_activos
+        if estado == "publicado" and not activo_pedidosya:
+            continue
+        if estado == "no_publicado" and activo_pedidosya:
+            continue
+        if en_catalogo == "si" and not existe_en_pedidosya:
+            continue
+        if en_catalogo == "no" and existe_en_pedidosya:
+            continue
+        precio_sucursal = bp.get("precio") if bp else p.get("precio")
+        precio_pedidosya = precios_pedidosya.get(sku) if sku else None
+        precio_pedidosya_alta = bp.get("precio_pedidosya_alta") if bp else None
+        # El margen se calcula contra el precio de PedidosYa que esté vigente: el real si el producto
+        # ya existe en su catálogo, o el de alta (todavía no publicado) si no.
+        precio_pedidosya_efectivo = precio_pedidosya if existe_en_pedidosya else precio_pedidosya_alta
+        margen_pedidosya = bp.get("margen_pedidosya") if bp else None
+        if margen_pedidosya is None:
+            margen_pedidosya = _calc_margen_pedidosya(precio_sucursal, precio_pedidosya_efectivo)
+            if margen_pedidosya is not None and bp:
+                margen_updates.append(UpdateOne({"id": bp["id"]}, {"$set": {"margen_pedidosya": margen_pedidosya}}))
+        all_items.append({
+            "product_id": p.get("id"),
+            "nombre": p.get("nombre"),
+            "codigo_barras": codigo,
+            "categoria_id": p.get("categoria_id"),
+            "tipo": p.get("tipo"),
+            "kind": p.get("kind"),
+            "precio_sucursal": precio_sucursal,
+            "precio_pedidosya": precio_pedidosya,
+            "precio_pedidosya_alta": precio_pedidosya_alta,
+            "margen_pedidosya": margen_pedidosya,
+            "activo_sucursal": bp.get("activo", True) if bp else True,
+            "puede_sincronizar": existe_en_pedidosya,
+            "existe_en_pedidosya": existe_en_pedidosya,
+            "activo_pedidosya": activo_pedidosya,
+            "imagen_pedidosya": imagenes_pedidosya.get(sku) if sku else None,
+        })
+
+    if margen_updates:
+        # Backfill: solo se escribe la primera vez que a un producto le faltaba el margen guardado.
+        await db.branch_products.bulk_write(margen_updates, ordered=False)
+
+    return all_items
+
+@pedidosya_router.get("/productos")
+async def get_pedidosya_productos(
+    branch_id: str = Query(...),
+    page: int = Query(1, ge=1),
+    per_page: int = Query(50, ge=1, le=200),
+    search: Optional[str] = Query(None),
+    category_id: Optional[str] = Query(None),
+    kind: Optional[str] = Query(None),
+    estado: Optional[str] = Query(None),  # "publicado" | "no_publicado"
+    en_catalogo: Optional[str] = Query(None),  # "si" | "no"
+    user: User = Depends(require_modulo("pedidosya")),
+):
+    """Productos de la sucursal elegida, indicando cuáles están activos en el catálogo de PedidosYa.
+
+    El filtro por estado depende del catálogo remoto (no de Mongo), así que acá no se puede paginar
+    con skip/limit de Mongo: se trae todo lo que matchea búsqueda/categoría/clase, se cruza con el
+    catálogo remoto y recién ahí se filtra por estado y se pagina en memoria."""
+    branch = await db.branches.find_one({"id": branch_id, "empresa_id": user.empresa_id})
+    if not branch:
+        raise HTTPException(status_code=404, detail="Sucursal no encontrada")
+
+    cfg = await _get_pedidosya_config_or_400(user.empresa_id)
+    vendor_id = _pedidosya_vendor_id(cfg, branch_id)
+    all_items = await _pedidosya_build_catalog_items(user.empresa_id, branch_id, search, category_id, kind, estado, en_catalogo)
+
+    total = len(all_items)
+    skip = (page - 1) * per_page
+    items = all_items[skip: skip + per_page]
+
+    return {
+        "items": items,
+        "total": total,
+        "page": page,
+        "per_page": per_page,
+        "total_pages": max(1, -(-total // per_page)),
+        "vendor_id": vendor_id,
+    }
+
+@pedidosya_router.get("/productos/export")
+async def export_pedidosya_productos(
+    branch_id: str = Query(...),
+    format: str = Query("xlsx"),
+    aplicar_a_todos: bool = Query(False),
+    search: Optional[str] = Query(None),
+    category_id: Optional[str] = Query(None),
+    kind: Optional[str] = Query(None),
+    estado: Optional[str] = Query(None),  # "publicado" | "no_publicado"
+    en_catalogo: Optional[str] = Query(None),  # "si" | "no"
+    user: User = Depends(require_modulo("pedidosya")),
+):
+    """Exporta a Excel/CSV el mismo listado que ve la pestaña Productos: con `aplicar_a_todos=True`
+    ignora los filtros y trae todo el catálogo de la sucursal; si no, respeta búsqueda/categoría/
+    clase/estado/en_catalogo tal como están aplicados en pantalla."""
+    branch = await db.branches.find_one({"id": branch_id, "empresa_id": user.empresa_id})
+    if not branch:
+        raise HTTPException(status_code=404, detail="Sucursal no encontrada")
+
+    if aplicar_a_todos:
+        search = category_id = kind = estado = en_catalogo = None
+    items = await _pedidosya_build_catalog_items(user.empresa_id, branch_id, search, category_id, kind, estado, en_catalogo)
+
+    categories = await db.categories.find({"empresa_id": user.empresa_id}).to_list(1000)
+    cat_map = {c["id"]: c["nombre"] for c in categories}
+
+    rows = []
+    for it in items:
+        rows.append({
+            "producto": it.get("nombre"),
+            "codigo_barras": it.get("codigo_barras") or "",
+            "categoria": cat_map.get(it.get("categoria_id"), ""),
+            "clase": "Combo" if it.get("kind") == "combo" else "Normal",
+            "precio_sucursal": it.get("precio_sucursal"),
+            "margen_pedidosya": it.get("margen_pedidosya"),
+            "precio_pedidosya": it.get("precio_pedidosya") if it.get("existe_en_pedidosya") else it.get("precio_pedidosya_alta"),
+            "en_pedidosya": "Publicado" if it.get("activo_pedidosya") else "No publicado",
+        })
+
+    branch_nombre = branch.get("nombre", branch_id).replace(" ", "_")
+    return _rows_to_export_response(rows, f"catalogo_pedidosya_{branch_nombre}", format, sheet_name="Catálogo PedidosYa")
+
+async def _pedidosya_catalog_update(empresa_id: str, branch_id: str, product_id: str, patch: dict) -> dict:
+    """Actualiza campos (sku) de un producto puntual en el catálogo remoto de PedidosYa (PUT asíncrono).
+
+    La API de catálogo de PedidosYa solo permite ACTUALIZAR productos que ya existen del lado de
+    PedidosYa, nunca crearlos. Si el SKU no está en su catálogo, el PUT igual devuelve 202 (queda
+    encolado) pero el job falla en forma asíncrona con "Could not find product with given SKU" —
+    chequeamos existencia antes para avisar de una al usuario en vez de un falso éxito."""
+    branch = await db.branches.find_one({"id": branch_id, "empresa_id": empresa_id})
+    if not branch:
+        raise HTTPException(status_code=404, detail="Sucursal no encontrada")
+    product = await db.products.find_one({"id": product_id, "empresa_id": empresa_id})
+    if not product:
+        raise HTTPException(status_code=404, detail="Producto no encontrado")
+    if not product.get("codigo_barras"):
+        raise HTTPException(status_code=400, detail="El producto no tiene código de barras. Es requerido para sincronizar con PedidosYa.")
+
+    cfg = await _get_pedidosya_config_or_400(empresa_id)
+    vendor_id = _pedidosya_vendor_id(cfg, branch_id)
+    token = await _get_pedidosya_token(empresa_id, cfg)
+    base_url = _pedidosya_base_url(cfg.get("environment", "production"))
+
+    sku = _pedidosya_sku(product["codigo_barras"])
+    skus_existentes, _, _, _ = await _pedidosya_fetch_catalog_skus(cfg, token, vendor_id)
+    if sku not in skus_existentes:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"El producto con código {product['codigo_barras']} todavía no existe en el catálogo de "
+                "PedidosYa para esta sucursal. Por la API solo se pueden actualizar productos que "
+                "PedidosYa ya tiene cargados — hay que darlo de alta primero desde el portal de PedidosYa "
+                "(o pedírselo a soporte/tu gerente de cuenta) y después sí se puede sincronizar desde acá."
+            ),
+        )
+
+    payload = {"products": [{"sku": sku, **patch}]}
+    try:
+        async with httpx.AsyncClient() as client_http:
+            resp = await client_http.put(
+                f"{base_url}/v2/chains/{cfg['chain_id']}/vendors/{vendor_id}/catalog",
+                json=payload,
+                headers={"Authorization": f"Bearer {token}"},
+                timeout=20,
+            )
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"Error al conectar con PedidosYa: {e}")
+
+    if resp.status_code != 202:
+        raise HTTPException(status_code=502, detail=f"PedidosYa rechazó la actualización ({resp.status_code}): {resp.text[:300]}")
+
+    return {"product": product, "job_data": resp.json()}
+
+@pedidosya_router.put("/catalogo/toggle")
+async def toggle_pedidosya_producto(data: PedidosYaToggleRequest, user: User = Depends(require_modulo("pedidosya"))):
+    """Activa/desactiva un producto puntual en el catálogo de PedidosYa (PUT asíncrono, resultado por webhook)."""
+    result = await _pedidosya_catalog_update(user.empresa_id, data.branch_id, data.product_id, {"active": data.activo})
+    product = result["product"]
+    job_data = result["job_data"]
+    await db.pedidosya_sync_log.insert_one({
+        "id": str(uuid.uuid4()),
+        "empresa_id": user.empresa_id,
+        "branch_id": data.branch_id,
+        "product_id": data.product_id,
+        "sku": _pedidosya_sku(product["codigo_barras"]),
+        "activo_solicitado": data.activo,
+        "job_id": job_data.get("job_id"),
+        "job_status": job_data.get("job_status"),
+        "created_at": datetime.now(timezone.utc),
+    })
+    return {"ok": True, "job_id": job_data.get("job_id"), "job_status": job_data.get("job_status")}
+
+@pedidosya_router.put("/catalogo/precio")
+async def actualizar_precio_pedidosya(data: PedidosYaPrecioRequest, user: User = Depends(require_modulo("pedidosya"))):
+    """Actualiza el precio de un producto puntual en el catálogo de PedidosYa (PUT asíncrono, resultado por webhook)."""
+    if data.precio < 0:
+        raise HTTPException(status_code=400, detail="El precio no puede ser negativo")
+    result = await _pedidosya_catalog_update(user.empresa_id, data.branch_id, data.product_id, {"price": data.precio})
+    product = result["product"]
+    job_data = result["job_data"]
+    bp = await db.branch_products.find_one({"product_id": data.product_id, "branch_id": data.branch_id, "empresa_id": user.empresa_id})
+    margen_pedidosya = _calc_margen_pedidosya(bp.get("precio") if bp else None, data.precio)
+    if bp and margen_pedidosya is not None:
+        await db.branch_products.update_one({"id": bp["id"]}, {"$set": {"margen_pedidosya": margen_pedidosya}})
+    await db.pedidosya_sync_log.insert_one({
+        "id": str(uuid.uuid4()),
+        "empresa_id": user.empresa_id,
+        "branch_id": data.branch_id,
+        "product_id": data.product_id,
+        "sku": _pedidosya_sku(product["codigo_barras"]),
+        "precio_solicitado": data.precio,
+        "job_id": job_data.get("job_id"),
+        "job_status": job_data.get("job_status"),
+        "created_at": datetime.now(timezone.utc),
+    })
+    return {"ok": True, "job_id": job_data.get("job_id"), "job_status": job_data.get("job_status")}
+
+@pedidosya_router.put("/catalogo/precio-alta")
+async def guardar_precio_alta_pedidosya(data: PedidosYaPrecioAltaRequest, user: User = Depends(require_modulo("pedidosya"))):
+    """Guarda localmente el precio con el que se va a dar de alta (función BETA) un producto que todavía
+    no existe en el catálogo remoto de PedidosYa. No llama a la API de PedidosYa — recién se usa cuando
+    se confirma el alta (ver _pedidosya_alta_bulk_core)."""
+    if data.precio <= 0:
+        raise HTTPException(status_code=400, detail="El precio debe ser mayor a 0")
+    branch = await db.branches.find_one({"id": data.branch_id, "empresa_id": user.empresa_id})
+    if not branch:
+        raise HTTPException(status_code=404, detail="Sucursal no encontrada")
+    bp = await db.branch_products.find_one({"product_id": data.product_id, "branch_id": data.branch_id, "empresa_id": user.empresa_id})
+    if not bp:
+        raise HTTPException(status_code=400, detail="El producto no tiene precio de venta configurado en esta sucursal todavía.")
+    update_fields = {"precio_pedidosya_alta": data.precio}
+    margen_pedidosya = _calc_margen_pedidosya(bp.get("precio"), data.precio)
+    if margen_pedidosya is not None:
+        update_fields["margen_pedidosya"] = margen_pedidosya
+    await db.branch_products.update_one({"id": bp["id"]}, {"$set": update_fields})
+    return {"ok": True}
+
+async def _pedidosya_alta_bulk_core(empresa_id: str, branch_id: str, aplicar_a_todos: bool, product_ids: Optional[List[str]], search: Optional[str], category_id: Optional[str], kind: Optional[str]) -> dict:
+    """Da de alta uno o varios productos en el catálogo de PedidosYa usando el endpoint BETA "Add Products"
+    de la Partner API (POST /v2/chains/{chain_id}/catalog, nivel cadena, acepta varios productos en un
+    solo request). PedidosYa advierte que este endpoint está en acceso anticipado, puede ser inestable y
+    recomienda contactar al gerente de cuenta antes de usarlo en producción — lo dejamos igual disponible
+    porque permite publicar productos que PedidosYa ya conoce a nivel cadena pero que todavía no están
+    asignados a este vendor en particular.
+
+    Solo manda a dar de alta los que todavía NO existen en el catálogo remoto de ese vendor; el resto se
+    reporta como omitido. Mandamos los únicos datos que tenemos del producto (sku, nombre, precio, si se
+    vende por peso); no tenemos mapeo a las categorías propias de PedidosYa ni imágenes, así que esos
+    campos del payload de ejemplo de la documentación quedan afuera."""
+    if not aplicar_a_todos and not product_ids:
+        raise HTTPException(status_code=400, detail="No hay productos para dar de alta")
+
+    branch = await db.branches.find_one({"id": branch_id, "empresa_id": empresa_id})
+    if not branch:
+        raise HTTPException(status_code=404, detail="Sucursal no encontrada")
+
+    cfg = await _get_pedidosya_config_or_400(empresa_id)
+    vendor_id = _pedidosya_vendor_id(cfg, branch_id)
+    token = await _get_pedidosya_token(empresa_id, cfg)
+    base_url = _pedidosya_base_url(cfg.get("environment", "production"))
+    skus_existentes, _, _, _ = await _pedidosya_fetch_catalog_skus(cfg, token, vendor_id)
+
+    if aplicar_a_todos:
+        query = _pedidosya_build_products_query(empresa_id, search, category_id, kind)
+        products = await db.products.find(query).to_list(None)
+    else:
+        products = await db.products.find({"id": {"$in": product_ids}, "empresa_id": empresa_id}).to_list(len(product_ids))
+
+    bps = await db.branch_products.find({
+        "product_id": {"$in": [p["id"] for p in products]},
+        "branch_id": branch_id,
+        "empresa_id": empresa_id,
+    }).to_list(None)
+    bp_map = {bp["product_id"]: bp for bp in bps}
+
+    payload_products = []
+    actualizados = []
+    omitidos = []
+    for p in products:
+        codigo = p.get("codigo_barras")
+        sku = _pedidosya_sku(codigo)
+        pid = p.get("id")
+        if not codigo:
+            omitidos.append({"product_id": pid, "motivo": "Sin código de barras"})
+            continue
+        if sku in skus_existentes:
+            omitidos.append({"product_id": pid, "motivo": "Ya existe en PedidosYa"})
+            continue
+        bp = bp_map.get(pid)
+        precio = bp.get("precio_pedidosya_alta") if bp else None
+        if not precio:
+            omitidos.append({"product_id": pid, "motivo": "Sin precio de PedidosYa configurado"})
+            continue
+        payload_products.append({
+            "sku": sku,
+            "title": {"es_AR": p["nombre"]},
+            "barcodes": [sku],
+            "price": precio,
+            "is_sold_by_weight": p.get("tipo") == "por_peso",
+        })
+        actualizados.append({"product_id": pid, "sku": sku})
+
+    if not payload_products:
+        return {"ok": True, "actualizados": 0, "detalle": [], "omitidos": omitidos, "job_id": None, "job_status": None, "duplicated_products": []}
+
+    try:
+        async with httpx.AsyncClient() as client_http:
+            resp = await client_http.post(
+                f"{base_url}/v2/chains/{cfg['chain_id']}/catalog",
+                json={"vendors": [vendor_id], "products": payload_products},
+                headers={"Authorization": f"Bearer {token}"},
+                timeout=30,
+            )
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"Error al conectar con PedidosYa: {e}")
+
+    if resp.status_code == 501:
+        raise HTTPException(status_code=502, detail="PedidosYa todavía no habilitó esta función (beta) para tu mercado o cuenta. Consultá con tu gerente de cuenta de PedidosYa.")
+    if resp.status_code != 202:
+        raise HTTPException(status_code=502, detail=f"PedidosYa rechazó el alta ({resp.status_code}): {resp.text[:300]}")
+
+    job_data = resp.json()
+    await db.pedidosya_sync_log.insert_many([
+        {
+            "id": str(uuid.uuid4()),
+            "empresa_id": empresa_id,
+            "branch_id": branch_id,
+            "product_id": a["product_id"],
+            "sku": a["sku"],
+            "alta_solicitada": True,
+            "job_id": job_data.get("job_id"),
+            "job_status": job_data.get("job_status"),
+            "created_at": datetime.now(timezone.utc),
+        }
+        for a in actualizados
+    ])
+    return {
+        "ok": True,
+        "actualizados": len(actualizados),
+        "detalle": actualizados,
+        "omitidos": omitidos,
+        "job_id": job_data.get("job_id"),
+        "job_status": job_data.get("job_status"),
+        "duplicated_products": job_data.get("duplicated_products", []),
+    }
+
+@pedidosya_router.post("/catalogo/alta")
+async def dar_alta_pedidosya_producto(data: PedidosYaAltaRequest, user: User = Depends(require_modulo("pedidosya"))):
+    """Da de alta un producto puntual en el catálogo de PedidosYa (ver _pedidosya_alta_bulk_core)."""
+    result = await _pedidosya_alta_bulk_core(user.empresa_id, data.branch_id, False, [data.product_id], None, None, None)
+    if result["actualizados"] == 0:
+        motivo = result["omitidos"][0]["motivo"] if result["omitidos"] else "No se pudo dar de alta"
+        raise HTTPException(status_code=400, detail=motivo)
+    return {
+        "ok": True,
+        "job_id": result["job_id"],
+        "job_status": result["job_status"],
+        "duplicated_products": result["duplicated_products"],
+    }
+
+@pedidosya_router.post("/catalogo/alta-bulk")
+async def dar_alta_pedidosya_producto_bulk(data: PedidosYaBulkAltaRequest, user: User = Depends(require_modulo("pedidosya"))):
+    """Da de alta varios productos a la vez en el catálogo de PedidosYa (ver _pedidosya_alta_bulk_core)."""
+    return await _pedidosya_alta_bulk_core(
+        user.empresa_id, data.branch_id, data.aplicar_a_todos, data.product_ids, data.search, data.category_id, data.kind
+    )
+
+@pedidosya_router.put("/catalogo/precio-bulk")
+async def actualizar_precio_pedidosya_bulk(data: PedidosYaBulkPrecioRequest, user: User = Depends(require_modulo("pedidosya"))):
+    """Incrementa/decrementa por porcentaje el precio en PedidosYa de varios productos a la vez (un solo PUT asíncrono).
+
+    El nuevo precio se calcula del lado del servidor a partir del precio que PedidosYa tiene hoy para
+    cada SKU, así que funciona igual si los productos vienen de una selección manual (`product_ids`,
+    acumulada entre páginas del listado) que si se pide aplicar a todos los que matchean los filtros
+    actuales (`aplicar_a_todos`)."""
+    if data.tipo not in ("incrementar", "decrementar"):
+        raise HTTPException(status_code=400, detail="tipo debe ser 'incrementar' o 'decrementar'")
+    if data.valor is None or data.valor <= 0:
+        raise HTTPException(status_code=400, detail="El porcentaje debe ser mayor a 0")
+    if not data.aplicar_a_todos and not data.product_ids:
+        raise HTTPException(status_code=400, detail="No hay productos para actualizar")
+
+    branch = await db.branches.find_one({"id": data.branch_id, "empresa_id": user.empresa_id})
+    if not branch:
+        raise HTTPException(status_code=404, detail="Sucursal no encontrada")
+
+    cfg = await _get_pedidosya_config_or_400(user.empresa_id)
+    vendor_id = _pedidosya_vendor_id(cfg, data.branch_id)
+    token = await _get_pedidosya_token(user.empresa_id, cfg)
+    base_url = _pedidosya_base_url(cfg.get("environment", "production"))
+    skus_existentes, skus_activos, precios_pedidosya, _ = await _pedidosya_fetch_catalog_skus(cfg, token, vendor_id)
+
+    if data.aplicar_a_todos:
+        query = _pedidosya_build_products_query(user.empresa_id, data.search, data.category_id, data.kind)
+        products = await db.products.find(query).to_list(None)
+    else:
+        products = await db.products.find({"id": {"$in": data.product_ids}, "empresa_id": user.empresa_id}).to_list(len(data.product_ids))
+
+    factor = (1 + data.valor / 100) if data.tipo == "incrementar" else (1 - data.valor / 100)
+
+    payload_products = []
+    actualizados = []
+    omitidos = []
+    for p in products:
+        codigo = p.get("codigo_barras")
+        sku = _pedidosya_sku(codigo)
+        pid = p.get("id")
+        if not codigo:
+            omitidos.append({"product_id": pid, "motivo": "Sin código de barras"})
+            continue
+        if sku not in skus_existentes:
+            omitidos.append({"product_id": pid, "motivo": "No existe en PedidosYa"})
+            continue
+        if data.aplicar_a_todos:
+            activo_pedidosya = sku in skus_activos
+            if data.estado == "publicado" and not activo_pedidosya:
+                continue
+            if data.estado == "no_publicado" and activo_pedidosya:
+                continue
+        precio_actual = precios_pedidosya.get(sku)
+        if precio_actual is None:
+            omitidos.append({"product_id": pid, "motivo": "Sin precio en PedidosYa"})
+            continue
+        nuevo_precio = round(max(0, precio_actual * factor), 2)
+        payload_products.append({"sku": sku, "price": nuevo_precio})
+        actualizados.append({"product_id": pid, "sku": sku, "precio": nuevo_precio})
+
+    if not payload_products:
+        return {"ok": True, "actualizados": 0, "detalle": [], "omitidos": omitidos, "job_id": None, "job_status": None}
+
+    try:
+        async with httpx.AsyncClient() as client_http:
+            resp = await client_http.put(
+                f"{base_url}/v2/chains/{cfg['chain_id']}/vendors/{vendor_id}/catalog",
+                json={"products": payload_products},
+                headers={"Authorization": f"Bearer {token}"},
+                timeout=30,
+            )
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"Error al conectar con PedidosYa: {e}")
+
+    if resp.status_code != 202:
+        raise HTTPException(status_code=502, detail=f"PedidosYa rechazó la actualización ({resp.status_code}): {resp.text[:300]}")
+
+    bps_actualizados = await db.branch_products.find({
+        "product_id": {"$in": [a["product_id"] for a in actualizados]},
+        "branch_id": data.branch_id,
+        "empresa_id": user.empresa_id,
+    }).to_list(None)
+    bp_by_pid = {bp["product_id"]: bp for bp in bps_actualizados}
+    margen_updates = []
+    for a in actualizados:
+        bp = bp_by_pid.get(a["product_id"])
+        margen_pedidosya = _calc_margen_pedidosya(bp.get("precio") if bp else None, a["precio"])
+        if bp and margen_pedidosya is not None:
+            margen_updates.append(UpdateOne({"id": bp["id"]}, {"$set": {"margen_pedidosya": margen_pedidosya}}))
+    if margen_updates:
+        await db.branch_products.bulk_write(margen_updates, ordered=False)
+
+    job_data = resp.json()
+    await db.pedidosya_sync_log.insert_many([
+        {
+            "id": str(uuid.uuid4()),
+            "empresa_id": user.empresa_id,
+            "branch_id": data.branch_id,
+            "product_id": a["product_id"],
+            "sku": a["sku"],
+            "precio_solicitado": a["precio"],
+            "job_id": job_data.get("job_id"),
+            "job_status": job_data.get("job_status"),
+            "created_at": datetime.now(timezone.utc),
+        }
+        for a in actualizados
+    ])
+    return {
+        "ok": True,
+        "actualizados": len(actualizados),
+        "detalle": actualizados,
+        "omitidos": omitidos,
+        "job_id": job_data.get("job_id"),
+        "job_status": job_data.get("job_status"),
+    }
+
+@pedidosya_router.put("/catalogo/toggle-bulk")
+async def toggle_pedidosya_producto_bulk(data: PedidosYaBulkToggleRequest, user: User = Depends(require_modulo("pedidosya"))):
+    """Activa/desactiva varios productos a la vez en el catálogo de PedidosYa (un solo PUT asíncrono).
+
+    Igual que el bulk de precio, acepta una lista explícita de `product_ids` (acumulada entre páginas
+    de la selección manual) o `aplicar_a_todos` con los filtros actuales del listado."""
+    if not data.aplicar_a_todos and not data.product_ids:
+        raise HTTPException(status_code=400, detail="No hay productos para actualizar")
+
+    branch = await db.branches.find_one({"id": data.branch_id, "empresa_id": user.empresa_id})
+    if not branch:
+        raise HTTPException(status_code=404, detail="Sucursal no encontrada")
+
+    cfg = await _get_pedidosya_config_or_400(user.empresa_id)
+    vendor_id = _pedidosya_vendor_id(cfg, data.branch_id)
+    token = await _get_pedidosya_token(user.empresa_id, cfg)
+    base_url = _pedidosya_base_url(cfg.get("environment", "production"))
+    skus_existentes, skus_activos, _, _ = await _pedidosya_fetch_catalog_skus(cfg, token, vendor_id)
+
+    if data.aplicar_a_todos:
+        query = _pedidosya_build_products_query(user.empresa_id, data.search, data.category_id, data.kind)
+        products = await db.products.find(query).to_list(None)
+    else:
+        products = await db.products.find({"id": {"$in": data.product_ids}, "empresa_id": user.empresa_id}).to_list(len(data.product_ids))
+
+    payload_products = []
+    actualizados = []
+    omitidos = []
+    for p in products:
+        codigo = p.get("codigo_barras")
+        sku = _pedidosya_sku(codigo)
+        pid = p.get("id")
+        if not codigo:
+            omitidos.append({"product_id": pid, "motivo": "Sin código de barras"})
+            continue
+        if sku not in skus_existentes:
+            omitidos.append({"product_id": pid, "motivo": "No existe en PedidosYa"})
+            continue
+        if data.aplicar_a_todos:
+            activo_pedidosya = sku in skus_activos
+            if data.estado == "publicado" and not activo_pedidosya:
+                continue
+            if data.estado == "no_publicado" and activo_pedidosya:
+                continue
+        payload_products.append({"sku": sku, "active": data.activo})
+        actualizados.append({"product_id": pid, "sku": sku})
+
+    if not payload_products:
+        return {"ok": True, "actualizados": 0, "detalle": [], "omitidos": omitidos, "job_id": None, "job_status": None}
+
+    try:
+        async with httpx.AsyncClient() as client_http:
+            resp = await client_http.put(
+                f"{base_url}/v2/chains/{cfg['chain_id']}/vendors/{vendor_id}/catalog",
+                json={"products": payload_products},
+                headers={"Authorization": f"Bearer {token}"},
+                timeout=30,
+            )
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"Error al conectar con PedidosYa: {e}")
+
+    if resp.status_code != 202:
+        raise HTTPException(status_code=502, detail=f"PedidosYa rechazó la actualización ({resp.status_code}): {resp.text[:300]}")
+
+    job_data = resp.json()
+    await db.pedidosya_sync_log.insert_many([
+        {
+            "id": str(uuid.uuid4()),
+            "empresa_id": user.empresa_id,
+            "branch_id": data.branch_id,
+            "product_id": a["product_id"],
+            "sku": a["sku"],
+            "activo_solicitado": data.activo,
+            "job_id": job_data.get("job_id"),
+            "job_status": job_data.get("job_status"),
+            "created_at": datetime.now(timezone.utc),
+        }
+        for a in actualizados
+    ])
+    return {
+        "ok": True,
+        "actualizados": len(actualizados),
+        "detalle": actualizados,
+        "omitidos": omitidos,
+        "job_id": job_data.get("job_id"),
+        "job_status": job_data.get("job_status"),
+    }
+
+_pedidosya_webhook_security = HTTPBasic(auto_error=False)
+
+@pedidosya_router.post("/webhook/{empresa_id}")
+async def pedidosya_webhook(
+    empresa_id: str,
+    request: Request,
+    credentials: Optional[HTTPBasicCredentials] = Depends(_pedidosya_webhook_security),
+):
+    """Recibe el resultado asíncrono de una actualización de catálogo. Lo llama PedidosYa, no un usuario logueado:
+    se autentica con HTTP Basic contra el webhook_secret configurado para esta empresa."""
+    cfg = await db.pedidosya_config.find_one({"empresa_id": empresa_id})
+    if not cfg or not cfg.get("webhook_secret_encrypted"):
+        raise HTTPException(status_code=404, detail="Not found")
+
+    expected_secret = decrypt_private_key(cfg["webhook_secret_encrypted"], SECRET_KEY).decode()
+    valid = bool(credentials) and secrets.compare_digest(credentials.password, expected_secret)
+    if not valid:
+        raise HTTPException(status_code=401, detail="Unauthorized", headers={"WWW-Authenticate": "Basic"})
+
+    body = await request.json()
+    await db.pedidosya_webhook_logs.insert_one({
+        "id": str(uuid.uuid4()),
+        "empresa_id": empresa_id,
+        "job_id": body.get("job_id"),
+        "status": body.get("status"),
+        "platform_vendor_id": body.get("platform_vendor_id"),
+        "download_url": body.get("download_url"),
+        "received_at": datetime.now(timezone.utc),
+    })
+    if body.get("job_id"):
+        await db.pedidosya_sync_log.update_many(
+            {"empresa_id": empresa_id, "job_id": body.get("job_id")},
+            {"$set": {"job_status": body.get("status")}}
+        )
+    return {"ok": True}
+
+
 # Include the router in the main app
 app.include_router(api_router)
 app.include_router(owner_router)
 app.include_router(afip_router)
+app.include_router(pedidosya_router)
 
 origins = os.environ.get("CORS_ORIGINS", "")
 allow_origins = [o.strip() for o in origins.split(",") if o.strip()]

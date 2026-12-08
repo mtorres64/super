@@ -3,13 +3,21 @@ import {
   Plus, Edit, Trash2, Users, X,
   CircleDot, SlidersHorizontal, ChevronDown, MoreVertical,
   Phone, Mail, MapPin, Calendar, Hash, ShoppingBag,
+  CheckCircle2, XCircle,
 } from 'lucide-react';
 import Pagination from '../Pagination';
 import SortIcon from '../ui/SortIcon';
 import SearchInput from '../ui/SearchInput';
+import DropdownSelect from '../ui/DropdownSelect';
 import BulkEditCustomerModal from './BulkEditCustomerModal';
 import CustomerPurchaseHistoryModal from './CustomerPurchaseHistoryModal';
 import CustomerFormModal from './CustomerFormModal';
+
+const ESTADO_OPTIONS = [
+  { value: '', isDefault: true, label: 'Todos', triggerLabel: 'Estado', icon: CircleDot },
+  { value: 'true', label: 'Activos', icon: CheckCircle2 },
+  { value: 'false', label: 'Inactivos', icon: XCircle },
+];
 
 const CustomerManagementView = ({
   user,
@@ -130,7 +138,7 @@ const CustomerManagementView = ({
       </div>
 
       {/* Search + Filters */}
-      <div className="bg-white rounded-lg shadow p-4 mb-6">
+      <div className="bg-white rounded-2xl shadow p-4 mb-6">
         <div className="flex gap-3 items-center">
           <SearchInput
             value={searchTerm}
@@ -155,28 +163,26 @@ const CustomerManagementView = ({
 
           {/* Filtros — desktop */}
           <div className="hidden md:flex gap-3 items-center">
-            <div className="relative" style={{ minWidth: '8rem' }}>
-              <CircleDot className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400 pointer-events-none" />
-              <select value={selectedActivo} onChange={e => setSelectedActivo(e.target.value)} className="form-input pl-9">
-                <option value="">Estado</option>
-                <option value="true">Activos</option>
-                <option value="false">Inactivos</option>
-              </select>
-            </div>
+            <DropdownSelect
+              icon={CircleDot}
+              value={selectedActivo}
+              onChange={setSelectedActivo}
+              options={ESTADO_OPTIONS}
+              minWidth="10rem"
+            />
           </div>
         </div>
 
         {/* Filtros móvil expandibles */}
         {showMobileFilters && (
           <div className="md:hidden mt-3 pt-3 border-t border-gray-100 flex flex-col gap-2">
-            <div className="relative">
-              <CircleDot className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400 pointer-events-none" />
-              <select value={selectedActivo} onChange={e => { setSelectedActivo(e.target.value); setShowMobileFilters(false); }} className="form-input pl-9 w-full">
-                <option value="">Estado</option>
-                <option value="true">Activos</option>
-                <option value="false">Inactivos</option>
-              </select>
-            </div>
+            <DropdownSelect
+              icon={CircleDot}
+              value={selectedActivo}
+              onChange={setSelectedActivo}
+              options={ESTADO_OPTIONS}
+              onSelect={() => setShowMobileFilters(false)}
+            />
           </div>
         )}
       </div>

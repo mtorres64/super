@@ -8,6 +8,7 @@ const PaginationView = ({
   itemsPerPage,
   onPageChange,
   itemName = "elementos",
+  isPrefetching = false,
 }) => {
   if (totalPages <= 1) return null;
 
@@ -71,10 +72,21 @@ const PaginationView = ({
       {/* Desktop pagination */}
       <div className="hidden sm:flex-1 sm:flex sm:items-center sm:justify-between">
         <div>
-          <p className="text-sm text-gray-700">
-            Mostrando <span className="font-medium">{startItem}</span> a{' '}
-            <span className="font-medium">{endItem}</span> de{' '}
-            <span className="font-medium">{totalItems}</span> {itemName}
+          <p className="text-sm text-gray-700 flex items-center gap-2">
+            <span>
+              Mostrando <span className="font-medium">{startItem}</span> a{' '}
+              <span className="font-medium">{endItem}</span> de{' '}
+              <span className="font-medium">{totalItems}</span> {itemName}
+            </span>
+            {isPrefetching && (
+              <span
+                className="inline-flex items-center gap-1 text-xs text-gray-400"
+                title="Precargando la página siguiente en 2do plano"
+              >
+                <span className="spinner w-3 h-3" />
+                Cargando...
+              </span>
+            )}
           </p>
         </div>
         <div>
