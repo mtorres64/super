@@ -20,6 +20,7 @@ const PRODUCT_RULES = {
 const defaultForm = {
   nombre: '',
   codigo_barras: '',
+  sku: '',
   tipo: 'codigo_barras',
   kind: 'normal',
   precio: '',
@@ -78,6 +79,9 @@ const NuevoProductoModal = ({ onClose, onProductCreated, initialNombre = '' }) =
   useEffect(() => {
     axios.get(`${API}/categories`)
       .then(res => setCategories([...res.data].sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'))))
+      .catch(() => {});
+    axios.get(`${API}/products/next-sku`)
+      .then(res => setFormData(prev => (prev.sku ? prev : { ...prev, sku: res.data.sku || '' })))
       .catch(() => {});
     Promise.all([
       axios.get(`${API}/branches`),
@@ -399,8 +403,8 @@ const NuevoProductoModal = ({ onClose, onProductCreated, initialNombre = '' }) =
               <FieldError error={productV.errors.nombre} />
             </div>
 
-            {/* Clase | Modo precio | Código */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            {/* Clase | Modo precio | Código | SKU */}
+            <div className={`grid grid-cols-1 gap-3 ${(config?.sku_enabled ?? true) ? 'sm:grid-cols-2 lg:grid-cols-4' : 'sm:grid-cols-3'}`}>
               <div className="form-group">
                 <label className="form-label">Clase *</label>
                 <select
@@ -435,6 +439,18 @@ const NuevoProductoModal = ({ onClose, onProductCreated, initialNombre = '' }) =
                 />
                 <FieldError error={productV.errors.codigo_barras} />
               </div>
+              {(config?.sku_enabled ?? true) && (
+                <div className="form-group">
+                  <label className="form-label">SKU</label>
+                  <input
+                    type="text"
+                    className="form-input text-gray-500"
+                    value={formData.sku}
+                    onChange={(e) => setFormData({ ...formData, sku: e.target.value })}
+                    placeholder="Se asigna automáticamente"
+                  />
+                </div>
+              )}
             </div>
 
             {/* Categoría | Stock Mínimo | Control de stock */}

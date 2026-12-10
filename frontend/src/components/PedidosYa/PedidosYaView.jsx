@@ -1,11 +1,11 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Settings as SettingsIcon, Package, Save, Wifi, CheckCircle2, XCircle, AlertTriangle, Layers, Tag, CircleDot, SlidersHorizontal, X, Building2, ChevronDown, Percent, Trash2, UploadCloud, FlaskConical, Download, FileText } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { Package, CheckCircle2, XCircle, AlertTriangle, Layers, Tag, CircleDot, SlidersHorizontal, X, Building2, ChevronDown, Percent, Trash2, UploadCloud, FlaskConical, Download, FileText } from 'lucide-react';
 import SearchInput from '../ui/SearchInput';
 import Pagination from '../Pagination';
 import SortIcon from '../ui/SortIcon';
 import CopyableText from '../ui/CopyableText';
 import DropdownSelect from '../ui/DropdownSelect';
-import { API } from '../../App';
 import { getCategoryIcon } from '../../utils/categoryIcons';
 
 function PrecioPedidosYaInput({ value, disabled, onCommit }) {
@@ -127,8 +127,7 @@ const EN_CATALOGO_OPTIONS = [
 ];
 
 const PedidosYaView = ({
-  activeTab, setActiveTab,
-  loadingConfig, configInfo, form, updateForm, updateVendorRow, saving, onSaveConfig, testing, testResult, onTestConnection,
+  configInfo, appConfig,
   selectedBranchId, setSelectedBranchId,
   productos, sortConfig, requestSort, loadingProductos, productosError, prefetchingNext,
   search, setSearch, selectedCategory, setSelectedCategory, selectedKind, setSelectedKind, selectedEstado, setSelectedEstado,
@@ -145,11 +144,6 @@ const PedidosYaView = ({
   altaId, onAltaProducto, bulkAltaApplying, onBulkAlta,
   onRequestQuitar, quitarTarget, quitarModalClosing, onCloseQuitarModal, onConfirmQuitar, quitarConfirmLoading,
 }) => {
-  const tabs = [
-    { id: 'productos', label: 'Productos', icon: Package },
-    { id: 'config', label: 'Configuración', icon: SettingsIcon },
-  ];
-
   const [showCategoryFilter, setShowCategoryFilter] = useState(false);
   const [categoryQuery, setCategoryQuery] = useState('');
   const [showMobileFilters, setShowMobileFilters] = useState(false);
@@ -178,39 +172,20 @@ const PedidosYaView = ({
   const configCompleta = configInfo?.configurado;
   const sucursales = configInfo?.sucursales || [];
   const sucursalSeleccionada = sucursales.find(s => s.id === selectedBranchId);
-  const vendorDeSucursal = (branchId) => (form.vendors || []).find(v => v.branch_id === branchId)?.vendor_id || '';
+  const vendorDeSucursal = (branchId) => (configInfo?.vendors || []).find(v => v.branch_id === branchId)?.vendor_id || '';
   const vendorSeleccionado = vendorDeSucursal(selectedBranchId);
   const selCat = categories.find(c => c.id === selectedCategory);
   const SelCatIcon = selCat ? getCategoryIcon(selCat.nombre, selCat.icono) : Tag;
 
   return (
     <div className="h-full flex flex-col">
-      <div className="bg-white border-b border-gray-200 overflow-x-auto px-6 flex-shrink-0">
-        <nav className="flex min-w-max">
-          {tabs.map(tab => (
-            <button
-              key={tab.id}
-              onClick={() => setActiveTab(tab.id)}
-              className={`flex items-center gap-2 px-5 py-4 text-sm font-medium border-b-2 transition-colors whitespace-nowrap ${
-                activeTab === tab.id
-                  ? 'border-primary text-primary'
-                  : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'
-              }`}
-            >
-              <tab.icon className="w-4 h-4" />
-              {tab.label}
-            </button>
-          ))}
-        </nav>
-      </div>
-
       <div className="p-4 sm:p-6 flex-1 min-h-0 flex flex-col">
         <div className="mb-6 flex-shrink-0 flex items-center gap-4 flex-wrap">
           <h1 className="text-lg sm:text-xl font-bold text-gray-900 flex items-center flex-shrink-0">
             Catálogo <span className="pedidosya-brand">PedidosYa</span>
             <img src="/pedidosya-icon.png" alt="PedidosYa" className="pedidosya-icon-inline" />
           </h1>
-          {activeTab === 'productos' && configCompleta && sucursales.length > 0 && (
+          {configCompleta && sucursales.length > 0 && (
             <div className="relative flex-shrink-0" ref={branchSwitcherRef}>
               <button
                 type="button"
@@ -238,7 +213,7 @@ const PedidosYaView = ({
               )}
             </div>
           )}
-          {activeTab === 'productos' && configCompleta && selectedBranchId && (
+          {configCompleta && selectedBranchId && (
             <div className="relative flex-shrink-0 ml-auto" onClick={(e) => e.stopPropagation()} ref={exportMenuRef}>
               <button
                 onClick={() => setShowExportMenu(v => !v)}
@@ -273,122 +248,12 @@ const PedidosYaView = ({
           )}
         </div>
 
-        <div className={`flex-1 min-h-0 flex flex-col ${activeTab === 'config' ? 'bg-white rounded-2xl shadow p-4 sm:p-6' : ''}`}>
-          {/* ─── Configuración ─── */}
-          {activeTab === 'config' && (
-            loadingConfig ? (
-              <div className="flex items-center justify-center h-40">
-                <div className="spinner w-8 h-8" />
-              </div>
-            ) : (
-              <div className="space-y-6 flex-1 min-h-0 overflow-y-auto">
-                <div className="flex items-center justify-between mb-2">
-                  <h3 className="text-lg font-semibold text-gray-900">Credenciales de la Partner API</h3>
-                  <span className={`px-3 py-1 text-xs font-medium rounded-full ${configCompleta ? 'bg-green-100 text-green-800' : 'bg-yellow-100 text-yellow-800'}`}>
-                    {configCompleta ? 'Configurado' : 'Falta completar'}
-                  </span>
-                </div>
-
-                <p className="text-sm text-gray-500">
-                  Estos datos se obtienen en el Partner Portal de PedidosYa: pestaña "API" (Gestión de Secretos) y pestaña "Identificador de la tienda", dentro de Shops Integrations.
-                </p>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                  <div className="form-group">
-                    <label className="form-label">Chain ID</label>
-                    <input type="text" className="form-input" placeholder="UUID de la cadena"
-                      value={form.chain_id} onChange={e => updateForm('chain_id', e.target.value)} />
-                  </div>
-                  <div className="form-group">
-                    <label className="form-label">Ambiente</label>
-                    <select className="form-select" value={form.environment}
-                      onChange={e => updateForm('environment', e.target.value)}>
-                      <option value="production">Producción</option>
-                      <option value="sandbox">Sandbox (pruebas)</option>
-                    </select>
-                  </div>
-                  <div className="form-group">
-                    <label className="form-label">Client ID</label>
-                    <input type="text" className="form-input" placeholder="Nombre del cliente / client_id"
-                      value={form.client_id} onChange={e => updateForm('client_id', e.target.value)} />
-                  </div>
-                  <div className="form-group">
-                    <label className="form-label">Client Secret</label>
-                    <input type="password" className="form-input"
-                      placeholder={configInfo?.tiene_client_secret ? 'Ya configurado — dejar vacío para no cambiarlo' : 'Secreto del cliente'}
-                      value={form.client_secret} onChange={e => updateForm('client_secret', e.target.value)} />
-                  </div>
-                  <div className="form-group md:col-span-2">
-                    <label className="form-label">Webhook Secret</label>
-                    <input type="password" className="form-input"
-                      placeholder={configInfo?.tiene_webhook_secret ? 'Ya configurado — dejar vacío para no cambiarlo' : 'Secreto configurado en "Webhook de catálogo" del portal'}
-                      value={form.webhook_secret} onChange={e => updateForm('webhook_secret', e.target.value)} />
-                    <p className="text-xs text-gray-400 mt-1">Debe coincidir exactamente con el que cargues en el portal de PedidosYa, en Configuración del webhook de catálogo.</p>
-                  </div>
-                </div>
-
-                {configInfo?.empresa_id && (
-                  <div className="bg-gray-50 border border-gray-200 rounded-lg p-4 text-sm">
-                    <p className="font-medium text-gray-700 mb-1">URL del webhook para cargar en el portal de PedidosYa</p>
-                    <code className="block bg-white border border-gray-200 rounded px-3 py-2 text-xs text-gray-600 break-all select-all">
-                      {`${API}/pedidosya/webhook/${configInfo.empresa_id}`}
-                    </code>
-                  </div>
-                )}
-
-                <div className="border-t pt-4">
-                  <h4 className="font-medium text-gray-900 mb-1">Vendor ID por sucursal</h4>
-                  <p className="text-sm text-gray-500 mb-4">
-                    Cada sucursal que vendas por PedidosYa necesita su Vendor ID (lo ves en el portal, en "Identificador de la tienda").
-                  </p>
-                  {sucursales.length === 0 ? (
-                    <p className="text-sm text-gray-500">No hay sucursales activas todavía.</p>
-                  ) : (
-                    <div className="space-y-3">
-                      {sucursales.map(s => (
-                        <div key={s.id} className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4">
-                          <div className="sm:w-56 text-sm font-medium text-gray-700">{s.nombre}</div>
-                          <input
-                            type="text"
-                            className="form-input flex-1"
-                            placeholder="Vendor ID de PedidosYa para esta sucursal"
-                            value={vendorDeSucursal(s.id)}
-                            onChange={e => updateVendorRow(s.id, e.target.value)}
-                          />
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-
-                <div className="flex flex-wrap gap-3 pt-2">
-                  <button onClick={onSaveConfig} disabled={saving} className="btn btn-primary">
-                    {saving ? <><div className="spinner w-4 h-4" /> Guardando...</> : <><Save className="w-4 h-4" /> Guardar configuración</>}
-                  </button>
-                  {configCompleta && (
-                    <button onClick={onTestConnection} disabled={testing} className="btn btn-secondary">
-                      {testing ? <><div className="spinner w-4 h-4" /> Probando...</> : <><Wifi className="w-4 h-4" /> Probar conexión</>}
-                    </button>
-                  )}
-                </div>
-
-                {testResult && (
-                  <div className={`rounded-lg p-4 text-sm flex items-start gap-2 ${testResult.ok ? 'bg-green-50 border border-green-200 text-green-800' : 'bg-red-50 border border-red-200 text-red-800'}`}>
-                    {testResult.ok ? <CheckCircle2 className="w-4 h-4 mt-0.5 flex-shrink-0" /> : <XCircle className="w-4 h-4 mt-0.5 flex-shrink-0" />}
-                    <span>{testResult.mensaje}</span>
-                  </div>
-                )}
-              </div>
-            )
-          )}
-
-          {/* ─── Productos ─── */}
-          {activeTab === 'productos' && (
+        <div className="flex-1 min-h-0 flex flex-col">
             <div className="flex-1 min-h-0 flex flex-col space-y-4">
               {!configCompleta ? (
                 <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-4 text-sm text-yellow-800 flex items-start gap-2">
                   <AlertTriangle className="w-4 h-4 mt-0.5 flex-shrink-0" />
-                  <span>Completá la configuración de PedidosYa (pestaña Configuración) antes de gestionar productos.</span>
+                  <span>Completá la configuración de PedidosYa en <Link to="/settings" className="font-semibold underline">Configuración → PedidosYa</Link> antes de gestionar productos.</span>
                 </div>
               ) : (
                 <>
@@ -551,7 +416,7 @@ const PedidosYaView = ({
                     {!vendorSeleccionado ? (
                       <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-4 text-sm text-yellow-800 flex items-start gap-2">
                         <AlertTriangle className="w-4 h-4 mt-0.5 flex-shrink-0" />
-                        <span>Esta sucursal no tiene un Vendor ID configurado. Cargalo en la pestaña Configuración.</span>
+                        <span>Esta sucursal no tiene un Vendor ID configurado. Cargalo en <Link to="/settings" className="font-semibold underline">Configuración → PedidosYa</Link>.</span>
                       </div>
                     ) : productosError ? (
                       <div className="bg-red-50 border border-red-200 rounded-lg p-4 text-sm text-red-800">{productosError}</div>
@@ -667,7 +532,7 @@ const PedidosYaView = ({
                                 const cat = categories.find(c => c.id === p.categoria_id);
                                 const CatIcon = getCategoryIcon(cat?.nombre, cat?.icono);
                                 return (
-                                <tr key={p.product_id}>
+                                <tr key={p.product_id} className="group">
                                   <td>
                                     <input
                                       type="checkbox"
@@ -688,10 +553,17 @@ const PedidosYaView = ({
                                     </div>
                                   </td>
                                   <td className="text-center">
-                                    {p.codigo_barras ? (
-                                      <CopyableText value={p.codigo_barras} label="Copiar código" className="text-sm text-blue-600 justify-center" />
-                                    ) : (
-                                      <span className="text-sm text-blue-600">N/A</span>
+                                    <div>
+                                      {p.codigo_barras ? (
+                                        <CopyableText value={p.codigo_barras} label="Copiar código" className="text-sm text-blue-600 justify-center" />
+                                      ) : (
+                                        <span className="text-sm text-blue-600">N/A</span>
+                                      )}
+                                    </div>
+                                    {(appConfig?.sku_enabled ?? true) && p.sku && (
+                                      <div>
+                                        <CopyableText value={p.sku} label="Copiar SKU" className="text-xs text-gray-400 justify-center" iconClassName="w-3 h-3" />
+                                      </div>
                                     )}
                                   </td>
                                   <td className="text-center">
@@ -709,10 +581,10 @@ const PedidosYaView = ({
                                       <span className="px-2 py-1 text-xs font-medium bg-gray-100 text-gray-700 rounded-full w-fit mx-auto block">Normal</span>
                                     )}
                                   </td>
-                                  <td className="text-center bg-yellow-50">
+                                  <td className="text-center bg-yellow-50 group-hover:bg-[#fefbd6]">
                                     {p.precio_sucursal != null ? `$${Number(p.precio_sucursal).toFixed(2)}` : '—'}
                                   </td>
-                                  <td className="text-center bg-yellow-50">
+                                  <td className="text-center bg-yellow-50 group-hover:bg-[#fefbd6]">
                                     {p.precio_sucursal != null ? (
                                       <MargenPedidosYaInput
                                         value={p.margen_pedidosya != null ? Number(p.margen_pedidosya) : ''}
@@ -723,7 +595,7 @@ const PedidosYaView = ({
                                       <span className="text-sm text-gray-400" title="Configurá el precio de venta en la sucursal para poder editar el margen">—</span>
                                     )}
                                   </td>
-                                  <td className="text-center bg-yellow-50">
+                                  <td className="text-center bg-yellow-50 group-hover:bg-[#fefbd6]">
                                     {p.existe_en_pedidosya ? (
                                       <PrecioPedidosYaInput
                                         value={p.precio_pedidosya != null ? Number(p.precio_pedidosya) : ''}
@@ -820,13 +692,12 @@ const PedidosYaView = ({
                 </>
               )}
             </div>
-          )}
         </div>
       </div>
 
       {showBulkPrecioModal && (
         <div className={`modal-overlay${bulkPrecioModalClosing ? ' closing' : ''}`}>
-          <div className={`modal-content max-w-md${bulkPrecioModalClosing ? ' closing' : ''}`}>
+          <div className={`modal-content modal-content-bounce max-w-md${bulkPrecioModalClosing ? ' closing' : ''}`}>
             <div className="modal-header">
               <h3 className="modal-title flex items-center gap-2">
                 <Percent className="w-5 h-5 text-pink-600" />
@@ -911,7 +782,7 @@ const PedidosYaView = ({
 
       {(quitarTarget || quitarModalClosing) && (
         <div className={`modal-overlay${quitarModalClosing ? ' closing' : ''}`}>
-          <div className={`modal-content max-w-md${quitarModalClosing ? ' closing' : ''}`}>
+          <div className={`modal-content modal-content-bounce max-w-md${quitarModalClosing ? ' closing' : ''}`}>
             <div className="modal-header">
               <h3 className="modal-title flex items-center gap-2">
                 <Trash2 className="w-5 h-5 text-red-600" />

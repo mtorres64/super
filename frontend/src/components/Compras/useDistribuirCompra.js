@@ -3,6 +3,7 @@ import axios from 'axios';
 import { toast } from 'sonner';
 import { API } from '../../App';
 import useModalClose from '../../useModalClose';
+import usePedidosyaPriceSync from '../../hooks/usePedidosyaPriceSync';
 
 const emptyDistribuirForm = { sucursal_id: '', opcion_stock: true, opcion_precio: true, items: [] };
 
@@ -17,11 +18,12 @@ const getSaldo = (compra, productId) => {
   return Math.max(0, original - distribuido);
 };
 
-const buildItems = (compra) => {
+const buildItems = (compra, productsById = {}) => {
   const productMap = {};
   for (const it of compra.items) {
     if (!it.product_id) continue;
     if (!productMap[it.product_id]) {
+      const meta = productsById[it.product_id];
       productMap[it.product_id] = {
         product_id: it.product_id,
         nombre: it.descripcion,
@@ -35,6 +37,13 @@ const buildItems = (compra) => {
         nuevo_margen: '',
         precio_edited: false,
         margen_edited: false,
+        // Categoría y foto no dependen de la sucursal: se muestran apenas se abre el modal,
+        // antes de elegir una (activo_pedidosya sí es por sucursal y llega después, con el bp).
+        categoria_id: meta?.categoria_id ?? null,
+        imagen_pedidosya: meta?.imagen_pedidosya ?? null,
+        activo_pedidosya: undefined,
+        codigo_barras: meta?.codigo_barras ?? null,
+        sku: meta?.sku ?? null,
       };
     }
     productMap[it.product_id].cantidad_original += parseFloat(it.cantidad) || 0;
@@ -50,12 +59,27 @@ const buildItems = (compra) => {
 /**
  * Lógica del modal "Aplicar a sucursal" de una compra. Se usa desde Compras y desde Logs.
  * @param branches            sucursales disponibles
+ * @param productsMeta        catálogo de productos (para categoría/foto, independiente de la sucursal)
  * @param onCompraUpdated     callback(compra) tras aplicar correctamente
  */
-const useDistribuirCompra = ({ branches, onCompraUpdated }) => {
+const useDistribuirCompra = ({ branches, productsMeta = [], onCompraUpdated }) => {
   const [modal, setModal] = useState(null); // { compra }
   const [form, setForm] = useState(emptyDistribuirForm);
   const [loading, setLoading] = useState(false);
+
+  const close = () => {
+    setModal(null);
+    setForm(emptyDistribuirForm);
+  };
+  const [closing, closeAnim] = useModalClose(close);
+
+  // Al terminar el modal de "actualizar precios en PedidosYa" (se salte o se confirme), se cierra
+  // también el de "Aplicar a sucursal" que quedó abierto detrás — la tarea completa ya terminó.
+  const {
+    pedidosyaModal, pedidosyaApplying, pedidosyaModalClosing,
+    checkPedidosyaSugerencias, closePedidosyaModalAnim,
+    handlePedidosyaItemChange, handlePedidosyaItemToggle, handlePedidosyaToggleAll, handlePedidosyaSubmit,
+  } = usePedidosyaPriceSync(closeAnim);
 
   const handleSucursalChange = async (branchId) => {
     setForm(prev => ({ ...prev, sucursal_id: branchId }));
@@ -82,6 +106,8 @@ const useDistribuirCompra = ({ branches, onCompraUpdated }) => {
             nuevo_margen: margen ?? it.nuevo_margen,
             precio_edited: false,
             margen_edited: false,
+            costo_anterior: bp?.costo_sucursal ?? null,
+            activo_pedidosya: bp ? bp.activo_pedidosya : undefined,
           };
         }),
       }));
@@ -92,14 +118,10 @@ const useDistribuirCompra = ({ branches, onCompraUpdated }) => {
 
   const open = (compra, sucursalPreseleccionada = null) => {
     const autoSucursal = sucursalPreseleccionada || (branches.length === 1 ? branches[0].id : '');
+    const productsById = Object.fromEntries(productsMeta.map(p => [p.product_id, p]));
     setModal({ compra });
-    setForm({ sucursal_id: autoSucursal, opcion_stock: true, opcion_precio: true, items: buildItems(compra) });
+    setForm({ sucursal_id: autoSucursal, opcion_stock: true, opcion_precio: true, items: buildItems(compra, productsById) });
     if (autoSucursal) handleSucursalChange(autoSucursal);
-  };
-
-  const close = () => {
-    setModal(null);
-    setForm(emptyDistribuirForm);
   };
 
   const handleOpcionChange = (field, value) => {
@@ -163,9 +185,15 @@ const useDistribuirCompra = ({ branches, onCompraUpdated }) => {
       toast.success('Aplicado correctamente a la sucursal');
       const updatedCompra = updated.data;
       onCompraUpdated?.(updatedCompra);
+      if (form.opcion_precio) {
+        // Se espera acá (en vez de dispararlo en paralelo) para que el botón "Aplicar" siga
+        // mostrando el spinner mientras se consulta si hay que avisar de precios de PedidosYa.
+        await checkPedidosyaSugerencias(form.sucursal_id, form.items);
+      }
       // Mantener el modal abierto y actualizar saldos para aplicar a otra sucursal
+      const productsById = Object.fromEntries(productsMeta.map(p => [p.product_id, p]));
       setModal({ compra: updatedCompra });
-      setForm({ sucursal_id: '', opcion_stock: true, opcion_precio: true, items: buildItems(updatedCompra) });
+      setForm({ sucursal_id: '', opcion_stock: true, opcion_precio: true, items: buildItems(updatedCompra, productsById) });
     } catch (err) {
       toast.error(err.response?.data?.detail || 'Error al aplicar');
     } finally {
@@ -173,12 +201,13 @@ const useDistribuirCompra = ({ branches, onCompraUpdated }) => {
     }
   };
 
-  const [closing, closeAnim] = useModalClose(close);
-
   return {
     modal, form, loading, closing,
     open, closeAnim,
     handleSucursalChange, handleOpcionChange, handleItemChange, handleSubmit,
+    pedidosyaModal, pedidosyaApplying, pedidosyaModalClosing,
+    closePedidosyaModalAnim, handlePedidosyaItemChange, handlePedidosyaSubmit,
+    handlePedidosyaItemToggle, handlePedidosyaToggleAll,
   };
 };
 

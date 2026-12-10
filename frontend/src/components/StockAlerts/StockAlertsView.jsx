@@ -26,6 +26,7 @@ const StockAlertsView = ({
   exportingExcel,
   exportingPdf,
   modal,
+  modalClosing,
   saving,
   ITEMS_PER_PAGE,
   onRefresh,
@@ -221,8 +222,8 @@ const StockAlertsView = ({
       </div>
 
       {modal.open && (
-        <div className="modal-overlay" onClick={onCloseModal}>
-          <div className="modal-content" style={{ maxWidth: 380 }} onClick={e => e.stopPropagation()}>
+        <div className={`modal-overlay${modalClosing ? ' closing' : ''}`} onClick={onCloseModal}>
+          <div className={`modal-content modal-content-bounce${modalClosing ? ' closing' : ''}`} style={{ maxWidth: 380 }} onClick={e => e.stopPropagation()}>
             <h3 className="text-lg font-semibold text-gray-900 mb-1">
               {modal.action === 'stock_minimo' ? 'Modificar Stock Mínimo' : 'Agregar Stock'}
             </h3>

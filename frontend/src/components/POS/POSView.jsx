@@ -95,6 +95,9 @@ const POSView = ({
   setPaymentMethod,
   pagoSplit,
   setPagoSplit,
+  pedidosyaEnabled,
+  ventaPedidosya,
+  setVentaPedidosya,
   pagos,
   setPagos,
   splitValid,
@@ -147,6 +150,7 @@ const POSView = ({
   modifyingInvoiceNum,
   cancelModification,
   weightModalProduct,
+  weightModalClosing,
   confirmWeightModal,
   cancelWeightModal,
 }) => {
@@ -390,7 +394,6 @@ const POSView = ({
                   autoComplete="off"
                   onChange={handleSearchChange}
                   onKeyDown={handleSearchKeyDown}
-                  onFocus={() => setRecentOpen(true)}
                   onClick={() => setRecentOpen(true)}
                   onBlur={() => { saveRecentSearch(); setTimeout(() => setRecentOpen(false), 150); }}
                 />
@@ -512,6 +515,17 @@ const POSView = ({
                               {product.codigo_barras && (
                                 <span className="product-row-code ml-2">· {product.codigo_barras}</span>
                               )}
+                              {(config?.sku_enabled ?? true) && product.sku && (
+                                <span className="product-row-code ml-2 text-gray-400">· {product.sku}</span>
+                              )}
+                              {pedidosyaEnabled && product.activo_pedidosya && (
+                                <img
+                                  src="/pedidosya-icon.png"
+                                  alt="PedidosYa"
+                                  title="Publicado en PedidosYa"
+                                  className="w-3 h-3 ml-2 rounded-full shrink-0"
+                                />
+                              )}
                             </div>
                           </div>
                           <div className="product-row-price">
@@ -536,6 +550,25 @@ const POSView = ({
                         data-pos-focused={focusedIdx === idx ? 'true' : undefined}
                         onClick={() => { if (isBlocked) return; addToCart(product); if (isMobile()) playSuccessSound(); }}
                       >
+                        {/* activo_pedidosya solo queda seteado en branch_products cuando esta sucursal
+                            sincronizó con PedidosYa al menos una vez: evita mostrar la foto (que es del
+                            producto, no de la sucursal) en una sucursal sin tienda PedidosYa propia. */}
+                        {pedidosyaEnabled && (config?.pedidosya_mostrar_fotos_pos ?? true) && product.imagen_pedidosya && product.activo_pedidosya !== undefined && (
+                          <div className="product-card-bg-photo">
+                            <div
+                              className="product-card-bg-photo-img"
+                              style={{ backgroundImage: `url(${product.imagen_pedidosya})` }}
+                            />
+                          </div>
+                        )}
+                        {pedidosyaEnabled && product.imagen_pedidosya && product.activo_pedidosya !== undefined && (
+                          <img
+                            src="/pedidosya-icon.png"
+                            alt="PedidosYa"
+                            title={product.activo_pedidosya ? 'Publicado en PedidosYa' : 'No publicado en PedidosYa'}
+                            className={`product-card-pedidosya-badge${product.activo_pedidosya ? '' : ' product-card-pedidosya-badge--inactive'}`}
+                          />
+                        )}
                         <div className="product-name">{product.nombre}</div>
                         <div className="product-price">
                           {config?.currency_symbol || '$'}{formatAmount(product.tipo === 'por_peso' && product.precio_por_peso ? product.precio_por_peso : product.precio)}
@@ -544,19 +577,26 @@ const POSView = ({
                         <div className={`product-stock${isBlocked ? ' product-stock--blocked' : ''}`}>
                           {isBlocked ? 'Sin stock' : `Stock: ${product.stock}`}
                         </div>
-                        <div className="text-xs text-gray-500 mt-1 flex items-center gap-1">
-                          {(() => {
-                            const cat = categories?.find(c => c.id === product.categoria_id);
-                            const CatIcon = getCategoryIcon(cat?.nombre, cat?.icono);
-                            return <CatIcon className="w-3 h-3 shrink-0" />;
-                          })()}
-                          {getCategoryName(product.categoria_id)}
-                        </div>
-                        {product.codigo_barras && (
-                          <div className="text-xs text-blue-600 mt-1">
-                            Código: {product.codigo_barras}
+                        <div className="product-card-meta">
+                          <div className="text-xs text-gray-500 mt-1 flex items-center gap-1">
+                            {(() => {
+                              const cat = categories?.find(c => c.id === product.categoria_id);
+                              const CatIcon = getCategoryIcon(cat?.nombre, cat?.icono);
+                              return <CatIcon className="w-3 h-3 shrink-0" />;
+                            })()}
+                            {getCategoryName(product.categoria_id)}
                           </div>
-                        )}
+                          {product.codigo_barras && (
+                            <div className="text-xs text-blue-600 mt-1">
+                              Código: {product.codigo_barras}
+                            </div>
+                          )}
+                          {(config?.sku_enabled ?? true) && product.sku && (
+                            <div className="text-xs text-gray-400">
+                              SKU: {product.sku}
+                            </div>
+                          )}
+                        </div>
                       </div>
                       );
                     })}
@@ -786,6 +826,14 @@ const POSView = ({
                 const discountOpen = openDiscountItemId === item.id;
                 return (
                   <div key={item.id} className="cart-item-wrap">
+                    {pedidosyaEnabled && item.activo_pedidosya && (
+                      <img
+                        src="/pedidosya-icon.png"
+                        alt="PedidosYa"
+                        title="Publicado en PedidosYa"
+                        className="cart-item-pedidosya-badge"
+                      />
+                    )}
                     <div className={`cart-item-inner${discountOpen ? ' discount-open' : ''}`}>
                       <div className="cart-item">
                         <div className="cart-item-info">
@@ -978,35 +1026,69 @@ const POSView = ({
               <div className="payment-methods">
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
                   <label className="form-label" style={{ marginBottom: 0 }}>Método de Pago</label>
-                  {config?.pago_dividido_habilitado && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const next = !pagoSplit;
-                        setPagoSplit(next);
-                        if (next) {
-                          setPagos([
-                            { metodo: 'efectivo', monto: '' },
-                            { metodo: 'tarjeta', monto: '' },
-                            { metodo: 'transferencia', monto: '' },
-                          ]);
-                        }
-                      }}
-                      style={{
-                        fontSize: '0.72rem',
-                        fontWeight: 600,
-                        padding: '2px 8px',
-                        borderRadius: '4px',
-                        border: '1px solid',
-                        borderColor: pagoSplit ? 'var(--primary, #10b981)' : '#d1d5db',
-                        background: pagoSplit ? 'var(--primary, #10b981)' : 'transparent',
-                        color: pagoSplit ? '#fff' : '#6b7280',
-                        cursor: 'pointer',
-                      }}
-                    >
-                      Dividido
-                    </button>
-                  )}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                    {pedidosyaEnabled && (
+                      <button
+                        type="button"
+                        onClick={() => setVentaPedidosya(!ventaPedidosya)}
+                        title={ventaPedidosya ? 'Venta de PedidosYa (retiro/pago en mostrador)' : 'Marcar como venta de PedidosYa'}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          width: '1.75rem',
+                          height: '1.75rem',
+                          borderRadius: '4px',
+                          border: '1px solid',
+                          borderColor: ventaPedidosya ? '#F70050' : '#d1d5db',
+                          background: ventaPedidosya ? '#F70050' : 'transparent',
+                          cursor: 'pointer',
+                          padding: 0,
+                        }}
+                      >
+                        <img
+                          src="/pedidosya-icon.png"
+                          alt="PedidosYa"
+                          style={{
+                            width: '1rem',
+                            height: '1rem',
+                            borderRadius: '3px',
+                            filter: ventaPedidosya ? 'brightness(0) invert(1)' : 'grayscale(1)',
+                            opacity: ventaPedidosya ? 1 : 0.6,
+                          }}
+                        />
+                      </button>
+                    )}
+                    {config?.pago_dividido_habilitado && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next = !pagoSplit;
+                          setPagoSplit(next);
+                          if (next) {
+                            setPagos([
+                              { metodo: 'efectivo', monto: '' },
+                              { metodo: 'tarjeta', monto: '' },
+                              { metodo: 'transferencia', monto: '' },
+                            ]);
+                          }
+                        }}
+                        style={{
+                          fontSize: '0.72rem',
+                          fontWeight: 600,
+                          padding: '2px 8px',
+                          borderRadius: '4px',
+                          border: '1px solid',
+                          borderColor: pagoSplit ? 'var(--primary, #10b981)' : '#d1d5db',
+                          background: pagoSplit ? 'var(--primary, #10b981)' : 'transparent',
+                          color: pagoSplit ? '#fff' : '#6b7280',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        Dividido
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 {pagoSplit ? (
@@ -1287,6 +1369,9 @@ const POSView = ({
                   {priceCheckResult[0].codigo_barras && (
                     <div className="text-xs text-gray-400 mt-2">Cód: {priceCheckResult[0].codigo_barras}</div>
                   )}
+                  {(config?.sku_enabled ?? true) && priceCheckResult[0].sku && (
+                    <div className="text-xs text-gray-400">SKU: {priceCheckResult[0].sku}</div>
+                  )}
                   {(() => {
                     const p = priceCheckResult[0];
                     const blocked = config?.auto_update_inventory !== false && !config?.allow_negative_stock && p.control_stock !== false && (p.stock ?? 0) <= 0;
@@ -1370,8 +1455,8 @@ const POSView = ({
         };
 
         return (
-          <div className="weight-modal-overlay" onClick={() => { cancelWeightModal(); setWeightInput(''); }}>
-            <div className="weight-modal" onClick={e => e.stopPropagation()}>
+          <div className={`weight-modal-overlay${weightModalClosing ? ' closing' : ''}`} onClick={() => { cancelWeightModal(); setWeightInput(''); }}>
+            <div className={`weight-modal${weightModalClosing ? ' closing' : ''}`} onClick={e => e.stopPropagation()}>
               <div className="weight-modal-header">
                 <Scale className="w-5 h-5" />
                 <span>Ingresar Peso</span>

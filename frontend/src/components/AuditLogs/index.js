@@ -1,6 +1,6 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useContext } from 'react';
 import axios from 'axios';
-import { API } from '../../App';
+import { API, AuthContext } from '../../App';
 import { toast } from 'sonner';
 import { ScrollText } from 'lucide-react';
 import SearchInput from '../ui/SearchInput';
@@ -16,6 +16,8 @@ const CAMPO_LABEL = {
   precio: 'Precio de venta',
   costo: 'Costo',
   precio_por_peso: 'Precio por peso',
+  precio_pedidosya: 'Precio PedidosYa',
+  precio_pedidosya_alta: 'Precio PedidosYa (alta pendiente)',
 };
 
 const fmtMoney = (v) =>
@@ -38,12 +40,27 @@ const getCompraId = (l) => {
 };
 
 const AuditLogsView = () => {
+  const { modulosActivos } = useContext(AuthContext);
+  const pedidosyaEnabled = modulosActivos.length === 0 || modulosActivos.includes('pedidosya');
   const [branches, setBranches] = useState([]);
+  const [categories, setCategories] = useState([]);
+  const [productsMeta, setProductsMeta] = useState([]);
   const [openingId, setOpeningId] = useState(null);
-  const distribuir = useDistribuirCompra({ branches });
+  const distribuir = useDistribuirCompra({ branches, productsMeta });
 
   useEffect(() => {
     axios.get(`${API}/branches`).then(r => setBranches(r.data)).catch(() => {});
+    axios.get(`${API}/categories`).then(r => setCategories(r.data)).catch(() => {});
+    axios.get(`${API}/products`, { params: { per_page: 5000 } }).then(r => {
+      const items = r.data.items || [];
+      setProductsMeta(items.map(p => ({
+        product_id: p.id,
+        categoria_id: p.categoria_id || null,
+        imagen_pedidosya: p.imagen_pedidosya || null,
+        codigo_barras: p.codigo_barras || null,
+        sku: p.sku || null,
+      })));
+    }).catch(() => {});
   }, []);
 
   // Abre "Aplicar a sucursal" de la compra del log, sin salir de esta pantalla
@@ -226,6 +243,8 @@ const AuditLogsView = () => {
         <DistribuirModal
           compra={distribuir.modal.compra}
           branches={branches}
+          categories={categories}
+          pedidosyaEnabled={pedidosyaEnabled}
           form={distribuir.form}
           onSucursalChange={distribuir.handleSucursalChange}
           onOpcionChange={distribuir.handleOpcionChange}

@@ -61,8 +61,11 @@ const ProductsSoldReport = () => {
         m.setMonth(now.getMonth() - 1);
         return { desde: localStr(m), hasta: today };
       }
-      case 'all':
-        return { desde: '2020-01-01', hasta: today };
+      case 'all': {
+        const y = new Date(now);
+        y.setDate(now.getDate() - 365);
+        return { desde: localStr(y), hasta: today };
+      }
       case 'custom':
         return customDateFrom && customDateTo
           ? { desde: customDateFrom, hasta: customDateTo }

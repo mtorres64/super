@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ShoppingBag,
@@ -31,11 +31,44 @@ const DATE_FILTER_OPTIONS = [
   { value: 'custom', label: 'Rango personalizado', icon: Calendar },
 ];
 import DistribuirModal from './DistribuirModal';
+import DistribuirPedidosYaModal from './DistribuirPedidosYaModal';
 import RemitoModal from './RemitoModal';
 import NuevoProductoModal from '../ProductManagement/NuevoProductoModal';
 import Pagination from '../Pagination';
 import { useFormValidation } from '../../hooks/useFormValidation';
 import FieldError from '../ui/FieldError';
+
+// Foto del catálogo de PedidosYa junto al resultado de búsqueda de productos (autocomplete de ítems
+// de la factura); el badge queda en color si el producto está publicado en PedidosYa para la sucursal
+// elegida, y en gris si no, igual que en el resto de las pantallas que usan esta misma convención.
+function AutocompletePedidosyaAvatar({ imageUrl, activo }) {
+  const [errored, setErrored] = useState(false);
+  if (imageUrl && !errored) {
+    return (
+      <div className="relative w-7 h-7 flex-shrink-0">
+        <img
+          src={imageUrl}
+          alt=""
+          className="w-7 h-7 rounded-full object-cover bg-gray-100"
+          onError={() => setErrored(true)}
+        />
+        {activo !== undefined && activo !== null && (
+          <img
+            src="/pedidosya-icon.png"
+            alt="PedidosYa"
+            title={activo ? 'Publicado en PedidosYa' : 'No publicado en PedidosYa'}
+            className={`absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full ring-1 ring-white bg-white${activo ? '' : ' grayscale opacity-60'}`}
+          />
+        )}
+      </div>
+    );
+  }
+  return (
+    <div className="w-7 h-7 rounded-full bg-gray-100 flex-shrink-0 flex items-center justify-center">
+      <Package className="w-3.5 h-3.5 text-gray-400" />
+    </div>
+  );
+}
 
 const COMPRA_RULES = {
   fecha: { required: true, message: 'La fecha es obligatoria' },
@@ -45,6 +78,7 @@ const PROVEEDOR_RULES = {
 };
 
 const ComprasView = ({
+  pedidosyaEnabled,
   activeTab,
   setActiveTab,
   compras,
@@ -56,6 +90,7 @@ const ComprasView = ({
   searchCompra,
   setSearchCompra,
   branches,
+  categories,
   branchProducts,
   openAutocompleteIndex,
   setOpenAutocompleteIndex,
@@ -119,11 +154,20 @@ const ComprasView = ({
   handleDistribuirOpcionChange,
   handleDistribuirItemChange,
   handleDistribuirSubmit,
+  pedidosyaModal,
+  pedidosyaApplying,
+  pedidosyaModalClosing,
+  closePedidosyaModalAnim,
+  handlePedidosyaItemChange,
+  handlePedidosyaItemToggle,
+  handlePedidosyaToggleAll,
+  handlePedidosyaSubmit,
   remitoModal,
   remitoModalClosing,
   handleOpenRemitoModal,
   closeRemitoModalAnim,
   comprasConfig,
+  globalProducts,
   totalComprasItems,
   currentComprasPage,
   totalComprasPages,
@@ -265,8 +309,13 @@ const ComprasView = ({
                   {filteredCompras.map(compra => (
                     <tr key={compra.id} data-expanded={expandedRows.has(compra.id) ? 'true' : undefined}>
                       <td data-label="Fecha" className="text-sm text-gray-600">
-                        <div>{formatDate(compra.fecha)}</div>
-                        {compra.created_at && <div className="text-xs text-gray-400">{formatTime(compra.created_at)}</div>}
+                        <div className="flex items-center gap-2">
+                          <FileText className="w-4 h-4 text-gray-300 flex-shrink-0" />
+                          <div>
+                            <div>{formatDate(compra.fecha)}</div>
+                            {compra.created_at && <div className="text-xs text-gray-400">{formatTime(compra.created_at)}</div>}
+                          </div>
+                        </div>
                       </td>
                       <td data-mobile="title" className="font-medium md:cursor-default cursor-pointer" onClick={() => toggleRowExpanded(compra.id)}>
                         <div className="flex-1 min-w-0">
@@ -452,7 +501,7 @@ const ComprasView = ({
       {showCompraModal && (
         <div className={`modal-overlay${compraModalClosing ? ' closing' : ''}`}>
           <div
-            className={`modal-content${compraModalClosing ? ' closing' : ''}`}
+            className={`modal-content modal-content-bounce${compraModalClosing ? ' closing' : ''}`}
             style={{ maxWidth: '1400px', width: '98vw', height: '98vh', maxHeight: '98vh', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}
             onClick={e => e.stopPropagation()}
           >
@@ -708,13 +757,18 @@ const ComprasView = ({
                 type="button"
                 data-autocomplete-item={optIdx}
                 onMouseDown={() => handleSelectProduct(openAutocompleteIndex, prod)}
-                className={`w-full text-left px-3 py-2 border-b border-gray-100 last:border-0 ${optIdx === autocompleteHighlight ? 'bg-green-100' : 'hover:bg-green-50'}`}
+                className={`w-full text-left px-3 py-2 border-b border-gray-100 last:border-0 flex items-center gap-2 ${optIdx === autocompleteHighlight ? 'bg-green-100' : 'hover:bg-green-50'}`}
               >
-                <div className="font-medium text-gray-800 text-sm">{prod.nombre}</div>
-                <div className="text-xs text-gray-500 flex gap-3 mt-0.5">
-                  {prod.codigo_barras && <span>Cod: {prod.codigo_barras}</span>}
-                  <span>Precio: ${formatMoney(prod.precio_sucursal ?? prod.precio_global)}</span>
-                  {prod.margen_sucursal != null && <span>Margen: {prod.margen_sucursal}%</span>}
+                {pedidosyaEnabled && (
+                  <AutocompletePedidosyaAvatar imageUrl={prod.imagen_pedidosya} activo={prod.activo_pedidosya} />
+                )}
+                <div className="min-w-0 flex-1">
+                  <div className="font-medium text-gray-800 text-sm">{prod.nombre}</div>
+                  <div className="text-xs text-gray-500 flex gap-3 mt-0.5">
+                    {prod.codigo_barras && <span>Cod: {prod.codigo_barras}</span>}
+                    <span>Precio: ${formatMoney(prod.precio_sucursal ?? prod.precio_global)}</span>
+                    {prod.margen_sucursal != null && <span>Margen: {prod.margen_sucursal}%</span>}
+                  </div>
                 </div>
               </button>
             ))}
@@ -738,7 +792,7 @@ const ComprasView = ({
       {showDeleteModal && (
         <div className={`modal-overlay${deleteModalClosing ? ' closing' : ''}`} onClick={closeDeleteModalAnim}>
           <div
-            className={`modal-content${deleteModalClosing ? ' closing' : ''}`}
+            className={`modal-content modal-content-bounce${deleteModalClosing ? ' closing' : ''}`}
             style={{ maxWidth: '420px' }}
             onClick={e => e.stopPropagation()}
           >
@@ -869,6 +923,8 @@ const ComprasView = ({
         <DistribuirModal
           compra={distribuirModal.compra}
           branches={branches}
+          categories={categories}
+          pedidosyaEnabled={pedidosyaEnabled}
           form={distribuirForm}
           onSucursalChange={handleSucursalDistribuirChange}
           onOpcionChange={handleDistribuirOpcionChange}
@@ -877,6 +933,22 @@ const ComprasView = ({
           onSubmit={handleDistribuirSubmit}
           loading={distribuirLoading}
           closing={distribuirModalClosing}
+          formatMoney={formatMoney}
+        />
+      )}
+
+      {/* ── MODAL ACTUALIZAR PRECIOS EN PEDIDOSYA (tras aplicar una compra) ── */}
+      {pedidosyaModal && (
+        <DistribuirPedidosYaModal
+          categories={categories}
+          items={pedidosyaModal.items}
+          loading={pedidosyaApplying}
+          closing={pedidosyaModalClosing}
+          onClose={closePedidosyaModalAnim}
+          onItemChange={handlePedidosyaItemChange}
+          onItemToggle={handlePedidosyaItemToggle}
+          onToggleAll={handlePedidosyaToggleAll}
+          onSubmit={handlePedidosyaSubmit}
           formatMoney={formatMoney}
         />
       )}
@@ -891,6 +963,7 @@ const ComprasView = ({
           formatDate={formatDate}
           formatMoney={formatMoney}
           config={comprasConfig}
+          products={globalProducts}
         />
       )}
 

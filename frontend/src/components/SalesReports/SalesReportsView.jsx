@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   Calendar,
   Download,
@@ -13,6 +13,7 @@ import {
   X,
   User,
   FileText,
+  Store,
 } from 'lucide-react';
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip,
@@ -34,6 +35,18 @@ const DATE_FILTER_OPTIONS = [
   { value: 'custom', label: 'Rango personalizado', icon: Calendar },
 ];
 
+// Ícono de marca de PedidosYa con la misma forma (className) que un ícono de lucide, para poder
+// usarlo como `icon` de un DropdownSelect/opción igual que cualquier otro.
+const PedidosyaIcon = ({ className }) => (
+  <img src="/pedidosya-icon.png" alt="" className={className} style={{ borderRadius: '2px' }} />
+);
+
+const CANAL_FILTER_OPTIONS = [
+  { value: 'all', label: 'Todos los canales', isDefault: true, triggerLabel: 'Canal', icon: Store },
+  { value: 'local', label: 'Local', icon: Store },
+  { value: 'pedidosya', label: 'PedidosYa', icon: PedidosyaIcon },
+];
+
 const SalesReportsView = ({
   loading,
   refreshing,
@@ -45,6 +58,9 @@ const SalesReportsView = ({
   dateFilter,
   branchFilter,
   userFilter,
+  showCanalFilter,
+  canalFilter,
+  onSetCanalFilter,
   page,
   customDateFrom,
   customDateTo,
@@ -74,6 +90,9 @@ const SalesReportsView = ({
   onResetFilters,
   onSetReturnModal,
   onHandleReprintSale,
+  onHandleReprintSaleById,
+  reprintModalClosing,
+  onCloseReprintModal,
   onHandleExportPDF,
   onExportToXLSX,
   onOpenReturnModal,
@@ -96,12 +115,43 @@ const SalesReportsView = ({
 }) => {
   const [activeSubTab, setActiveSubTab] = useState('ventas');
 
+  // Card "Total Pedidos Ya": igual que un modal con useModalClose, se queda montada durante la
+  // animación de salida en vez de desaparecer de golpe apenas showCanalFilter pasa a false.
+  const [pedidosyaCardMounted, setPedidosyaCardMounted] = useState(showCanalFilter);
+  const [pedidosyaCardClosing, setPedidosyaCardClosing] = useState(false);
+  useEffect(() => {
+    if (showCanalFilter) {
+      setPedidosyaCardClosing(false);
+      setPedidosyaCardMounted(true);
+    } else if (pedidosyaCardMounted) {
+      setPedidosyaCardClosing(true);
+      const delay = document.body.classList.contains('no-animations') ? 0 : 300;
+      const t = setTimeout(() => {
+        setPedidosyaCardMounted(false);
+        setPedidosyaCardClosing(false);
+      }, delay);
+      return () => clearTimeout(t);
+    }
+  }, [showCanalFilter]);
+
   // Paginado client-side: `creditNotes` llega completo (acotado por el
   // backend al rango de fechas filtrado), no por página como `pagedSales`.
+  // La búsqueda también es client-side (no dispara un fetch al servidor como
+  // la de Ventas), ya que acá ya tenemos todo el listado en memoria.
   const [creditNotesPage, setCreditNotesPage] = useState(1);
-  useEffect(() => { setCreditNotesPage(1); }, [creditNotes]);
-  const creditNotesTotalPages = Math.max(1, Math.ceil((creditNotes?.length || 0) / itemsPerPage));
-  const pagedCreditNotes = (creditNotes || []).slice(
+  const [creditNotesSearch, setCreditNotesSearch] = useState('');
+  useEffect(() => { setCreditNotesPage(1); }, [creditNotes, creditNotesSearch]);
+  const filteredCreditNotes = useMemo(() => {
+    const term = creditNotesSearch.trim().toLowerCase();
+    if (!term) return creditNotes || [];
+    return (creditNotes || []).filter(nc =>
+      nc.numero_nota_credito?.toLowerCase().includes(term) ||
+      nc.numero_factura_original?.toLowerCase().includes(term) ||
+      nc.motivo?.toLowerCase().includes(term)
+    );
+  }, [creditNotes, creditNotesSearch]);
+  const creditNotesTotalPages = Math.max(1, Math.ceil(filteredCreditNotes.length / itemsPerPage));
+  const pagedCreditNotes = filteredCreditNotes.slice(
     (creditNotesPage - 1) * itemsPerPage,
     creditNotesPage * itemsPerPage
   );
@@ -194,6 +244,22 @@ const SalesReportsView = ({
             />
           )}
 
+          {/* Filtro canal (Local/PedidosYa) — solo si el módulo está activo y la sucursal elegida
+              (o alguna, si está en "todas") tiene tienda PedidosYa propia configurada. Misma
+              animación de aparición/desaparición que el filtro "En catálogo" del Catálogo de
+              PedidosYa (max-width + opacity, no se desmonta ni empuja el layout de golpe). */}
+          <div
+            className={`transition-all duration-300 ease-in-out ${showCanalFilter ? 'max-w-[12rem] opacity-100 overflow-visible' : 'max-w-0 opacity-0 overflow-hidden'}`}
+          >
+            <DropdownSelect
+              icon={Store}
+              value={canalFilter}
+              onChange={onSetCanalFilter}
+              className="w-[12rem]"
+              options={CANAL_FILTER_OPTIONS}
+            />
+          </div>
+
           {/* Filtro fecha */}
           <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
             <DropdownSelect
@@ -237,6 +303,20 @@ const SalesReportsView = ({
           <div className="stat-value">${formatAmount(stats.totalRevenue)}</div>
           <p className="text-sm text-gray-500 mt-2">Revenue generado</p>
         </div>
+
+        {pedidosyaCardMounted && (
+          <div className={`stat-card ${pedidosyaCardClosing ? 'stat-card-out' : 'stat-card-in'}`}>
+            <div className="stat-header">
+              <div className="stat-title">Total Pedidos Ya</div>
+              <div className="stat-icon"><PedidosyaIcon className="w-6 h-6" /></div>
+            </div>
+            <div className="stat-value">${formatAmount(stats.totalPedidosyaRevenue || 0)}</div>
+            <p className="text-sm text-gray-500 mt-2">
+              {stats.totalPedidosya || 0} ventas
+              {stats.totalSales > 0 && ` — ${((stats.totalPedidosya || 0) / stats.totalSales * 100).toFixed(1)}% del total`}
+            </p>
+          </div>
+        )}
 
         <div className="stat-card">
           <div className="stat-header">
@@ -389,12 +469,19 @@ const SalesReportsView = ({
               </button>
             )}
           </div>
-          {activeSubTab === 'ventas' && (
+          {activeSubTab === 'ventas' ? (
             <SearchInput
               value={searchQuery}
               onChange={onSetSearchQuery}
               placeholder="Factura o producto..."
-              inputClassName="pl-9 py-1.5 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 w-52"
+              inputClassName="pl-9 py-1.5 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 w-80"
+            />
+          ) : (
+            <SearchInput
+              value={creditNotesSearch}
+              onChange={setCreditNotesSearch}
+              placeholder="N° nota, factura o motivo..."
+              inputClassName="pl-9 py-1.5 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 w-80"
             />
           )}
         </div>
@@ -414,6 +501,7 @@ const SalesReportsView = ({
                 <th onClick={() => requestSort('numero_factura')} className="cursor-pointer select-none hover:bg-gray-50">Factura <SortIcon columnKey="numero_factura" sortConfig={sortConfig} /></th>
                 <th className="hidden lg:table-cell cursor-pointer select-none hover:bg-gray-50" onClick={() => requestSort('fecha')}>Fecha <SortIcon columnKey="fecha" sortConfig={sortConfig} /></th>
                 <th className="hidden lg:table-cell">Sucursal</th>
+                {showCanalFilter && <th className="hidden lg:table-cell">Lugar</th>}
                 <th className="hidden lg:table-cell" style={{ textAlign: 'center' }}>Items</th>
                 <th className="hidden lg:table-cell" style={{ textAlign: 'right' }}>Subtotal</th>
                 <th className="hidden lg:table-cell" style={{ textAlign: 'right' }}>Descuento/Recargo</th>
@@ -447,6 +535,21 @@ const SalesReportsView = ({
                       {getBranchName(sale.branch_id)}
                     </span>
                   </td>
+                  {showCanalFilter && (
+                    <td className="hidden lg:table-cell" data-label="Lugar">
+                      {sale.vendido_pedidosya ? (
+                        <span className="flex items-center gap-1 text-sm font-medium" style={{ color: '#F70050' }}>
+                          <PedidosyaIcon className="w-3.5 h-3.5" />
+                          PedidosYa
+                        </span>
+                      ) : (
+                        <span className="flex items-center gap-1 text-sm text-gray-600">
+                          <Store className="w-3 h-3" />
+                          Local
+                        </span>
+                      )}
+                    </td>
+                  )}
                   <td className="text-center" data-label="Items">
                     <span className="bg-gray-100 text-gray-800 px-2 py-1 rounded-full text-sm">
                       {sale.items.length} productos
@@ -551,6 +654,12 @@ const SalesReportsView = ({
         ) : (
           <>
             <div className="overflow-y-auto flex-1 min-h-0">
+            {pagedCreditNotes.length === 0 ? (
+              <div className="text-center py-12">
+                <FileText className="w-12 h-12 text-gray-300 mx-auto mb-4" />
+                <p className="text-gray-500">No hay notas de crédito que coincidan con la búsqueda</p>
+              </div>
+            ) : (
             <table className="table table-sticky-head">
               <thead>
                 <tr>
@@ -561,6 +670,7 @@ const SalesReportsView = ({
                   <th style={{ textAlign: 'right' }}>Total</th>
                   <th style={{ textAlign: 'center' }}>Tipo</th>
                   <th style={{ textAlign: 'center' }}>AFIP</th>
+                  <th></th>
                 </tr>
               </thead>
               <tbody>
@@ -579,7 +689,14 @@ const SalesReportsView = ({
                       </div>
                     </td>
                     <td>
-                      <span className="text-blue-600 font-medium">{nc.numero_factura_original}</span>
+                      <button
+                        type="button"
+                        onClick={() => onHandleReprintSaleById(nc.sale_id)}
+                        className="text-blue-600 font-medium hover:underline cursor-pointer"
+                        title="Ver ticket de la venta"
+                      >
+                        {nc.numero_factura_original}
+                      </button>
                     </td>
                     <td className="hidden lg:table-cell">{formatDate(nc.fecha)}</td>
                     <td className="hidden lg:table-cell text-gray-500 text-sm">
@@ -630,15 +747,27 @@ const SalesReportsView = ({
                         <span className="text-gray-300 text-xs">—</span>
                       ) : null}
                     </td>
+                    <td>
+                      <div className="flex justify-end">
+                        <button
+                          onClick={() => onHandleReprintSaleById(nc.sale_id)}
+                          className="btn btn-color-secondary btn-icon-sm"
+                          title="Ver ticket de la venta"
+                        >
+                          <Printer className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </td>
                   </tr>
                 ))}
               </tbody>
             </table>
+            )}
             </div>
             <Pagination
               currentPage={creditNotesPage}
               totalPages={creditNotesTotalPages}
-              totalItems={creditNotes.length}
+              totalItems={filteredCreditNotes.length}
               itemsPerPage={itemsPerPage}
               onPageChange={setCreditNotesPage}
               itemName="notas de crédito"
@@ -655,7 +784,8 @@ const SalesReportsView = ({
         afipConfig={afipConfig}
         cajeroName={getCajeroName(reprintSale?.cajero_id)}
         title="Reimprimir Ticket"
-        onClose={() => { onSetReprintSale(null); onSetReprintReturns([]); }}
+        closing={reprintModalClosing}
+        onClose={onCloseReprintModal}
         onPrint={onPrintReprintTicket}
       />
 

@@ -49,13 +49,13 @@ const CopyableText = ({ value, className = '', iconClassName = 'w-3.5 h-3.5', la
       onClick={handleClick}
       title={label}
       role="button"
-      className={`inline-flex items-center gap-1 cursor-pointer hover:underline min-w-0 ${className}`}
+      className={`group inline-flex items-center gap-1 cursor-pointer hover:underline min-w-0 ${className}`}
     >
       <span className="truncate">{value}</span>
       {copied ? (
         <Check className={`${iconClassName} text-green-600 flex-shrink-0`} />
       ) : (
-        <Copy className={`${iconClassName} text-gray-400 flex-shrink-0`} />
+        <Copy className={`${iconClassName} text-gray-400 flex-shrink-0 opacity-0 group-hover:opacity-100 transition-opacity`} />
       )}
     </Component>
   );

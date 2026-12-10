@@ -1,7 +1,8 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useContext, useCallback } from 'react';
 import axios from 'axios';
-import { API } from '../../App';
+import { API, AuthContext } from '../../App';
 import { toast } from 'sonner';
+import useModalClose from '../../useModalClose';
 import SettingsView from './SettingsView';
 
 /* ─── Color theme presets ─── */
@@ -92,6 +93,9 @@ export const buildCustomTheme = (color) => ({
 });
 
 const Settings = () => {
+  const { modulosActivos } = useContext(AuthContext);
+  const showPedidosYaTab = modulosActivos.length === 0 || modulosActivos.includes('pedidosya');
+
   const [config, setConfig] = useState(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -100,6 +104,12 @@ const Settings = () => {
   const autoSaveTimer = useRef(null);
   const [taxInput, setTaxInput] = useState('');
   const [darkMode, setDarkMode] = useState(localStorage.getItem('dark_mode') === 'true');
+
+  // Estado modal "Utilizar SKU"
+  const [showSkuEnableModal, setShowSkuEnableModal] = useState(false);
+  const [pendingSkuCount, setPendingSkuCount] = useState(0);
+  const [skuEnableBusy, setSkuEnableBusy] = useState(false);
+  const [skuEnableModalPrefix, setSkuEnableModalPrefix] = useState('PLS');
 
   // Estado AFIP
   const [afipConfig, setAfipConfig] = useState({
@@ -117,9 +127,21 @@ const Settings = () => {
   const [p12File, setP12File] = useState(null);
   const [p12Password, setP12Password] = useState('');
 
+  // Estado PedidosYa
+  const [loadingPyConfig, setLoadingPyConfig] = useState(true);
+  const [pyConfigInfo, setPyConfigInfo] = useState(null);
+  const [pyForm, setPyForm] = useState({
+    chain_id: '', environment: 'production', client_id: '',
+    client_secret: '', webhook_secret: '', vendors: [],
+  });
+  const [pySaving, setPySaving] = useState(false);
+  const [pyTesting, setPyTesting] = useState(false);
+  const [pyTestResult, setPyTestResult] = useState(null);
+
   useEffect(() => {
     fetchConfiguration();
     fetchAfipConfig();
+    if (showPedidosYaTab) fetchPyConfig();
   }, []);
 
   const fetchConfiguration = async () => {
@@ -194,6 +216,55 @@ const Settings = () => {
 
   const updateConfig = (key, value) => {
     setConfig(prev => ({ ...prev, [key]: value }));
+  };
+
+  const handleToggleSkuEnabled = async (checked) => {
+    if (!checked) {
+      updateConfig('sku_enabled', false);
+      return;
+    }
+    try {
+      const res = await axios.get(`${API}/products/sku/pending-count`);
+      setPendingSkuCount(res.data.count);
+      setSkuEnableModalPrefix(config?.sku_prefix || 'PLS');
+      setShowSkuEnableModal(true);
+    } catch {
+      toast.error('No se pudo verificar los productos sin SKU');
+    }
+  };
+
+  const [skuEnableModalClosing, closeSkuEnableModal] = useModalClose(() => {
+    setShowSkuEnableModal(false);
+    setSkuEnableBusy(false);
+  });
+
+  const confirmSkuEnableOnly = async () => {
+    const prefix = (skuEnableModalPrefix || 'PLS').trim().toUpperCase() || 'PLS';
+    setSkuEnableBusy(true);
+    try {
+      await axios.put(`${API}/config`, { ...config, sku_enabled: true, sku_prefix: prefix });
+      setConfig(prev => ({ ...prev, sku_enabled: true, sku_prefix: prefix }));
+      toast.success('SKU habilitado');
+      closeSkuEnableModal();
+    } catch {
+      toast.error('No se pudo activar el SKU');
+      setSkuEnableBusy(false);
+    }
+  };
+
+  const confirmSkuEnableAndGenerate = async () => {
+    const prefix = (skuEnableModalPrefix || 'PLS').trim().toUpperCase() || 'PLS';
+    setSkuEnableBusy(true);
+    try {
+      await axios.put(`${API}/config`, { ...config, sku_enabled: true, sku_prefix: prefix });
+      const res = await axios.post(`${API}/products/sku/generate-missing`);
+      setConfig(prev => ({ ...prev, sku_enabled: true, sku_prefix: prefix }));
+      toast.success(`SKU habilitado y generado para ${res.data.assigned} producto${res.data.assigned !== 1 ? 's' : ''}`);
+      closeSkuEnableModal();
+    } catch {
+      toast.error('No se pudieron generar los SKU');
+      setSkuEnableBusy(false);
+    }
   };
 
   const handleLogoUpdate = (logoUrl) => {
@@ -297,6 +368,85 @@ const Settings = () => {
     }
   };
 
+  // ── Funciones PedidosYa ─────────────────────────────────────────────────────
+
+  const fetchPyConfig = useCallback(async () => {
+    setLoadingPyConfig(true);
+    try {
+      const res = await axios.get(`${API}/pedidosya/config`);
+      setPyConfigInfo(res.data);
+      setPyForm(prev => ({
+        ...prev,
+        chain_id: res.data.chain_id || '',
+        environment: res.data.environment || 'production',
+        client_id: res.data.client_id || '',
+        client_secret: '',
+        webhook_secret: '',
+        vendors: res.data.vendors || [],
+      }));
+    } catch (err) {
+      toast.error(err.response?.data?.detail || 'Error al cargar la configuración de PedidosYa');
+    } finally {
+      setLoadingPyConfig(false);
+    }
+  }, []);
+
+  const updatePyForm = (field, value) => setPyForm(prev => ({ ...prev, [field]: value }));
+
+  const updatePyVendorRow = (branchId, vendorId) => {
+    setPyForm(prev => {
+      const exists = prev.vendors.some(v => v.branch_id === branchId);
+      const vendors = exists
+        ? prev.vendors.map(v => (v.branch_id === branchId ? { ...v, vendor_id: vendorId } : v))
+        : [...prev.vendors, { branch_id: branchId, vendor_id: vendorId }];
+      return { ...prev, vendors };
+    });
+  };
+
+  const [showPySaveModal, setShowPySaveModal] = useState(false);
+  const [pySaveModalClosing, closePySaveModal] = useModalClose(() => setShowPySaveModal(false));
+
+  const handleSavePyConfig = () => {
+    if (!pyForm.chain_id.trim()) { toast.error('Ingresá el Chain ID'); return; }
+    if (!pyForm.client_id.trim()) { toast.error('Ingresá el Client ID'); return; }
+    setShowPySaveModal(true);
+  };
+
+  const confirmSavePyConfig = async () => {
+    setPySaving(true);
+    try {
+      const payload = {
+        chain_id: pyForm.chain_id.trim(),
+        environment: pyForm.environment,
+        client_id: pyForm.client_id.trim(),
+        vendors: pyForm.vendors.filter(v => v.vendor_id && v.vendor_id.trim()),
+      };
+      if (pyForm.client_secret) payload.client_secret = pyForm.client_secret;
+      if (pyForm.webhook_secret) payload.webhook_secret = pyForm.webhook_secret;
+      await axios.put(`${API}/pedidosya/config`, payload);
+      toast.success('Configuración guardada');
+      await fetchPyConfig();
+      closePySaveModal();
+    } catch (err) {
+      toast.error(err.response?.data?.detail || 'Error al guardar la configuración');
+    } finally {
+      setPySaving(false);
+    }
+  };
+
+  const handleTestPyConnection = async () => {
+    setPyTesting(true);
+    setPyTestResult(null);
+    try {
+      const res = await axios.post(`${API}/pedidosya/test`);
+      setPyTestResult({ ok: true, mensaje: res.data.mensaje });
+    } catch (err) {
+      setPyTestResult({ ok: false, mensaje: err.response?.data?.detail || 'Error de conexión' });
+    } finally {
+      setPyTesting(false);
+    }
+  };
+
   return (
     <SettingsView
       config={config}
@@ -332,6 +482,31 @@ const Settings = () => {
       handleTestAfip={handleTestAfip}
       darkMode={darkMode}
       onDarkModeToggle={handleDarkModeToggle}
+      showSkuEnableModal={showSkuEnableModal}
+      skuEnableModalClosing={skuEnableModalClosing}
+      pendingSkuCount={pendingSkuCount}
+      skuEnableBusy={skuEnableBusy}
+      skuEnableModalPrefix={skuEnableModalPrefix}
+      setSkuEnableModalPrefix={setSkuEnableModalPrefix}
+      onToggleSkuEnabled={handleToggleSkuEnabled}
+      onCancelSkuEnable={closeSkuEnableModal}
+      onConfirmSkuEnableOnly={confirmSkuEnableOnly}
+      onConfirmSkuEnableAndGenerate={confirmSkuEnableAndGenerate}
+      showPedidosYaTab={showPedidosYaTab}
+      loadingPyConfig={loadingPyConfig}
+      pyConfigInfo={pyConfigInfo}
+      pyForm={pyForm}
+      updatePyForm={updatePyForm}
+      updatePyVendorRow={updatePyVendorRow}
+      pySaving={pySaving}
+      onSavePyConfig={handleSavePyConfig}
+      showPySaveModal={showPySaveModal}
+      pySaveModalClosing={pySaveModalClosing}
+      onCancelPySave={closePySaveModal}
+      onConfirmPySave={confirmSavePyConfig}
+      pyTesting={pyTesting}
+      pyTestResult={pyTestResult}
+      onTestPyConnection={handleTestPyConnection}
     />
   );
 };

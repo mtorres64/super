@@ -528,7 +528,7 @@ const TransferirModal = ({ branches = [], config, closing, onClose, onCompleted 
   return createPortal(
     <div className={`modal-overlay${closing ? ' closing' : ''}`}>
       <div
-        className={`modal-content${closing ? ' closing' : ''}`}
+        className={`modal-content modal-content-bounce${closing ? ' closing' : ''}`}
         style={{
           maxWidth: '1400px', width: '98vw', height: '96vh', maxHeight: '96vh',
           display: 'flex', flexDirection: 'column', overflow: 'hidden',

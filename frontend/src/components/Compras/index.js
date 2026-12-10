@@ -1,8 +1,8 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useContext } from 'react';
 import useModalClose from '../../useModalClose';
 import axios from 'axios';
 import useDistribuirCompra from './useDistribuirCompra';
-import { API } from '../../App';
+import { API, AuthContext } from '../../App';
 import { useSortableData } from '../../hooks/useSortableData';
 import { parseApiDate } from '../../lib/utils';
 import { toast } from 'sonner';
@@ -41,6 +41,8 @@ const emptyProveedorForm = {
 };
 
 const Compras = () => {
+  const { modulosActivos } = useContext(AuthContext);
+  const pedidosyaEnabled = modulosActivos.length === 0 || modulosActivos.includes('pedidosya');
   const [activeTab, setActiveTab] = useState('facturas');
 
   // Compras state
@@ -55,6 +57,7 @@ const Compras = () => {
 
   // Branches & products for autocomplete
   const [branches, setBranches] = useState([]);
+  const [categories, setCategories] = useState([]);
   const [branchProducts, setBranchProducts] = useState([]);
   const [globalProducts, setGlobalProducts] = useState([]);
   const [openAutocompleteIndex, setOpenAutocompleteIndex] = useState(null);
@@ -122,6 +125,7 @@ const Compras = () => {
       setAutoUpdatePrices(res.data.auto_update_prices ?? true);
       setComprasConfig(res.data);
     }).catch(() => {});
+    axios.get(`${API}/categories`).then(res => setCategories(res.data)).catch(() => {});
   }, []);
 
   // ── Branches ─────────────────────────────────────────────────────────────────
@@ -134,10 +138,13 @@ const Compras = () => {
         product_id: p.id,
         nombre: p.nombre,
         codigo_barras: p.codigo_barras || null,
+        sku: p.sku || null,
         precio_sucursal: null,
         precio_global: p.precio,
         margen_sucursal: null,
         costo_sucursal: null,
+        categoria_id: p.categoria_id || null,
+        imagen_pedidosya: p.imagen_pedidosya || null,
       })));
     } catch {}
   };
@@ -171,6 +178,7 @@ const Compras = () => {
 
   const distribuir = useDistribuirCompra({
     branches,
+    productsMeta: globalProducts,
     onCompraUpdated: (updated) => setCompras(prev => prev.map(c => c.id === updated.id ? updated : c)),
   });
   const {
@@ -184,6 +192,14 @@ const Compras = () => {
     handleOpcionChange: handleDistribuirOpcionChange,
     handleItemChange: handleDistribuirItemChange,
     handleSubmit: handleDistribuirSubmit,
+    pedidosyaModal,
+    pedidosyaApplying,
+    pedidosyaModalClosing,
+    closePedidosyaModalAnim,
+    handlePedidosyaItemChange,
+    handlePedidosyaItemToggle,
+    handlePedidosyaToggleAll,
+    handlePedidosyaSubmit,
   } = distribuir;
 
   const handleOpenRemitoModal = (compra) => setRemitoModal(compra);
@@ -508,14 +524,18 @@ const Compras = () => {
   const getAutocompleteOptions = useCallback((query) => {
     if (!query || query.length < 1) return [];
     const q = query.toLowerCase();
-    const source = globalProducts;
-    return source
+    const bpByProductId = new Map(branchProducts.map(bp => [bp.product_id, bp]));
+    return globalProducts
       .filter(p =>
         p.nombre.toLowerCase().includes(q) ||
         (p.codigo_barras && p.codigo_barras.includes(q))
       )
-      .slice(0, 10);
-  }, [globalProducts]);
+      .slice(0, 10)
+      .map(p => ({
+        ...p,
+        activo_pedidosya: bpByProductId.get(p.product_id)?.activo_pedidosya ?? null,
+      }));
+  }, [globalProducts, branchProducts]);
 
   const handleDescriptionFocus = (idx, e) => {
     const rect = e.target.getBoundingClientRect();
@@ -700,6 +720,7 @@ const Compras = () => {
 
   return (
     <ComprasView
+      pedidosyaEnabled={pedidosyaEnabled}
       activeTab={activeTab}
       setActiveTab={setActiveTab}
       compras={compras}
@@ -711,6 +732,7 @@ const Compras = () => {
       searchCompra={searchCompra}
       setSearchCompra={setSearchCompra}
       branches={branches}
+      categories={categories}
       branchProducts={branchProducts}
       openAutocompleteIndex={openAutocompleteIndex}
       setOpenAutocompleteIndex={setOpenAutocompleteIndex}
@@ -783,11 +805,20 @@ const Compras = () => {
       handleDistribuirOpcionChange={handleDistribuirOpcionChange}
       handleDistribuirItemChange={handleDistribuirItemChange}
       handleDistribuirSubmit={handleDistribuirSubmit}
+      pedidosyaModal={pedidosyaModal}
+      pedidosyaApplying={pedidosyaApplying}
+      pedidosyaModalClosing={pedidosyaModalClosing}
+      closePedidosyaModalAnim={closePedidosyaModalAnim}
+      handlePedidosyaItemChange={handlePedidosyaItemChange}
+      handlePedidosyaItemToggle={handlePedidosyaItemToggle}
+      handlePedidosyaToggleAll={handlePedidosyaToggleAll}
+      handlePedidosyaSubmit={handlePedidosyaSubmit}
       remitoModal={remitoModal}
       remitoModalClosing={remitoModalClosing}
       handleOpenRemitoModal={handleOpenRemitoModal}
       closeRemitoModalAnim={closeRemitoModalAnim}
       comprasConfig={comprasConfig}
+      globalProducts={globalProducts}
       showNuevoProductoModal={showNuevoProductoModal}
       nuevoProductoInitialNombre={nuevoProductoInitialNombre}
       openNuevoProductoModal={openNuevoProductoModal}

@@ -420,7 +420,7 @@ const CustomerManagementView = ({
       {/* Bulk Delete Modal */}
       {showBulkDeleteModal && (
         <div className={`modal-overlay${bulkDeleteModalClosing ? ' closing' : ''}`}>
-          <div className={`modal-content max-w-md${bulkDeleteModalClosing ? ' closing' : ''}`}>
+          <div className={`modal-content modal-content-bounce max-w-md${bulkDeleteModalClosing ? ' closing' : ''}`}>
             <div className="modal-header">
               <h3 className="modal-title flex items-center gap-2">
                 <Trash2 className="w-5 h-5 text-red-600" />
@@ -465,7 +465,7 @@ const CustomerManagementView = ({
       {/* Delete Customer Modal */}
       {(customerToDelete || deleteModalClosing) && (
         <div className={`modal-overlay${deleteModalClosing ? ' closing' : ''}`}>
-          <div className={`modal-content max-w-md${deleteModalClosing ? ' closing' : ''}`}>
+          <div className={`modal-content modal-content-bounce max-w-md${deleteModalClosing ? ' closing' : ''}`}>
             <div className="modal-header">
               <h3 className="modal-title flex items-center gap-2">
                 <Trash2 className="w-5 h-5 text-red-600" />

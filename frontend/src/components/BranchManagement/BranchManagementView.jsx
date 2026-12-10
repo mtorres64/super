@@ -86,10 +86,45 @@ function NumericInput({ value, onCommit, ...props }) {
   );
 }
 
+// Foto traída del catálogo de PedidosYa (se guarda en el producto la primera vez que se ve, y se
+// refresca sola cada vez que cambia allá); si no hay foto o el módulo no está activo, cae al ícono
+// de categoría de siempre.
+function ProductAvatar({ imageUrl, CatIcon, pedidosyaActivo }) {
+  const [errored, setErrored] = useState(false);
+
+  if (imageUrl && !errored) {
+    return (
+      <div className="relative w-9 h-9 flex-shrink-0">
+        <img
+          src={imageUrl}
+          alt=""
+          className="w-9 h-9 rounded-full object-cover bg-gray-100"
+          onError={() => setErrored(true)}
+        />
+        {pedidosyaActivo !== undefined && (
+          <img
+            src="/pedidosya-icon.png"
+            alt="PedidosYa"
+            title={pedidosyaActivo ? 'Publicado en PedidosYa' : 'No publicado en PedidosYa'}
+            className={`absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full ring-2 ring-white bg-white${pedidosyaActivo ? '' : ' grayscale opacity-60'}`}
+          />
+        )}
+      </div>
+    );
+  }
+  return (
+    <div className="w-9 h-9 rounded-full bg-gray-100 flex-shrink-0 flex items-center justify-center">
+      <CatIcon className="w-4 h-4 text-gray-500" />
+    </div>
+  );
+}
+
 const BranchManagementView = ({
   loading,
+  config,
   branches,
   selectedBranch,
+  pedidosyaEnabled,
   loadingProducts,
   searchTerm,
   showModal,
@@ -204,6 +239,8 @@ const BranchManagementView = ({
   limiteAlcanzado = false,
   showBranchImportModal,
   onSetShowBranchImportModal,
+  branchImportModalClosing,
+  onCloseBranchImportModal,
   branchImportFile,
   onSetBranchImportFile,
   branchImportLoading,
@@ -370,12 +407,16 @@ const BranchManagementView = ({
             </div>
             </div>
           </div>
-          {/* Cambios pendientes */}
-          {hasPendingChanges && (
+          {/* Cambios pendientes — el botón sigue visible (con su spinner) mientras savingChanges
+              siga activo, aunque pendingChanges ya se haya vaciado: el guardado todavía sigue en
+              curso del lado del servidor (recarga de productos y posible chequeo de PedidosYa). */}
+          {(hasPendingChanges || savingChanges) && (
             <div className="flex flex-wrap items-center justify-end gap-2 mt-3">
-              <span className="text-sm text-amber-600 font-medium">
-                {Object.keys(pendingChanges).length} cambio(s) sin guardar
-              </span>
+              {hasPendingChanges && (
+                <span className="text-sm text-amber-600 font-medium">
+                  {Object.keys(pendingChanges).length} cambio(s) sin guardar
+                </span>
+              )}
               <button
                 onClick={onSaveProductChanges}
                 disabled={savingChanges}
@@ -573,6 +614,7 @@ const BranchManagementView = ({
                       nombre: p.nombre,
                       categoria_nombre: getCategoryName(p.categoria_id),
                       codigo_barras: p.codigo_barras,
+                      sku: p.sku,
                       precio: pendingChanges[p.product_id]?.precio ?? (p.precio_sucursal ?? p.precio_global),
                     }))
                   )}
@@ -635,8 +677,8 @@ const BranchManagementView = ({
                     />
                   </th>
                   <th onClick={() => requestSort('nombre')} className="cursor-pointer select-none hover:bg-gray-50">Producto <SortIcon columnKey="nombre" sortConfig={sortConfig} /></th>
-                  <th className="text-center cursor-pointer select-none hover:bg-gray-50" onClick={() => requestSort('codigo_barras')}>Código <SortIcon columnKey="codigo_barras" sortConfig={sortConfig} /></th>
-                  <th>Categoría</th>
+                  <th className="!text-center cursor-pointer select-none hover:bg-gray-50" onClick={() => requestSort('codigo_barras')}>Código <SortIcon columnKey="codigo_barras" sortConfig={sortConfig} /></th>
+                  <th className="!text-center">Categoría</th>
                   <th className="text-center cursor-pointer select-none bg-yellow-100 hover:bg-yellow-200" onClick={() => requestSort('costo_sucursal')}>Precio Costo <SortIcon columnKey="costo_sucursal" sortConfig={sortConfig} /></th>
                   <th className="text-center bg-yellow-100">Margen %</th>
                   <th className="text-center cursor-pointer select-none bg-yellow-100 hover:bg-yellow-200" onClick={() => requestSort('precio_sucursal')}>Precio Sucursal <SortIcon columnKey="precio_sucursal" sortConfig={sortConfig} /></th>
@@ -683,9 +725,11 @@ const BranchManagementView = ({
                             const cat = categories.find(c => c.id === product.categoria_id);
                             const CatIcon = getCategoryIcon(cat?.nombre, cat?.icono);
                             return (
-                              <div className="w-9 h-9 rounded-full bg-gray-100 flex-shrink-0 flex items-center justify-center">
-                                <CatIcon className="w-4 h-4 text-gray-500" />
-                              </div>
+                              <ProductAvatar
+                                imageUrl={pedidosyaEnabled ? product.imagen_pedidosya : null}
+                                CatIcon={CatIcon}
+                                pedidosyaActivo={pedidosyaEnabled ? product.activo_pedidosya : undefined}
+                              />
                             );
                           })()}
                           <div className="min-w-0">
@@ -698,18 +742,25 @@ const BranchManagementView = ({
                         <ChevronDown className={`md:hidden w-4 h-4 text-gray-400 flex-shrink-0 transition-transform duration-200 ${expandedRows.has(product.product_id) ? 'rotate-180' : ''}`} />
                       </td>
                       <td className="text-center" data-label="Código">
-                        {product.codigo_barras ? (
-                          <CopyableText value={product.codigo_barras} label="Copiar código" className="text-sm text-blue-600 justify-center" />
-                        ) : (
-                          <span className="text-sm text-blue-600">N/A</span>
+                        <div>
+                          {product.codigo_barras ? (
+                            <CopyableText value={product.codigo_barras} label="Copiar código" className="text-sm text-blue-600 justify-center" />
+                          ) : (
+                            <span className="text-sm text-blue-600">N/A</span>
+                          )}
+                        </div>
+                        {(config?.sku_enabled ?? true) && product.sku && (
+                          <div>
+                            <CopyableText value={product.sku} label="Copiar SKU" className="text-xs text-gray-400 justify-center" iconClassName="w-3 h-3" />
+                          </div>
                         )}
                       </td>
-                      <td data-label="Categoría">
+                      <td data-label="Categoría" className="text-center">
                         {(() => {
                           const cat = categories.find(c => c.id === product.categoria_id);
                           const CatIcon = getCategoryIcon(cat?.nombre, cat?.icono);
                           return (
-                            <span className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium bg-blue-100 rounded-full" style={{ color: '#1e3a5f' }}>
+                            <span className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium bg-blue-100 text-blue-800 rounded-full">
                               <CatIcon className="w-3 h-3" />
                               {getCategoryName(product.categoria_id)}
                             </span>
@@ -812,6 +863,7 @@ const BranchManagementView = ({
                         nombre: product.nombre,
                         categoria_nombre: getCategoryName(product.categoria_id),
                         codigo_barras: product.codigo_barras,
+                        sku: product.sku,
                         precio: currentPrice,
                       }])}>
                         <Printer className="w-4 h-4 mr-2" /> Imprimir etiqueta
@@ -844,7 +896,7 @@ const BranchManagementView = ({
         {/* Bulk Deactivate Confirmation Modal */}
         {showBulkDeleteModal && (
           <div className={`modal-overlay${bulkDeleteModalClosing ? ' closing' : ''}`}>
-            <div className={`modal-content max-w-md${bulkDeleteModalClosing ? ' closing' : ''}`}>
+            <div className={`modal-content modal-content-bounce max-w-md${bulkDeleteModalClosing ? ' closing' : ''}`}>
               <div className="modal-header">
                 <h3 className="modal-title flex items-center gap-2">
                   <EyeOff className="w-5 h-5 text-amber-600" />
@@ -889,7 +941,7 @@ const BranchManagementView = ({
         {/* Bulk Stock Mínimo Modal */}
         {showBulkStockMinModal && (
           <div className={`modal-overlay${bulkStockMinModalClosing ? ' closing' : ''}`}>
-            <div className={`modal-content max-w-md${bulkStockMinModalClosing ? ' closing' : ''}`}>
+            <div className={`modal-content modal-content-bounce max-w-md${bulkStockMinModalClosing ? ' closing' : ''}`}>
               <div className="modal-header">
                 <h3 className="modal-title flex items-center gap-2">
                   <SlidersHorizontal className="w-5 h-5 text-green-600" />
@@ -966,7 +1018,7 @@ const BranchManagementView = ({
         {/* Bulk Stock Modal */}
         {showBulkStockModal && (
           <div className={`modal-overlay${bulkStockModalClosing ? ' closing' : ''}`}>
-            <div className={`modal-content max-w-md${bulkStockModalClosing ? ' closing' : ''}`}>
+            <div className={`modal-content modal-content-bounce max-w-md${bulkStockModalClosing ? ' closing' : ''}`}>
               <div className="modal-header">
                 <h3 className="modal-title flex items-center gap-2">
                   <Package className="w-5 h-5 text-green-600" />
@@ -1043,7 +1095,7 @@ const BranchManagementView = ({
         {/* Bulk Margen Modal */}
         {showBulkMargenModal && (
           <div className={`modal-overlay${bulkMargenModalClosing ? ' closing' : ''}`}>
-            <div className={`modal-content max-w-md${bulkMargenModalClosing ? ' closing' : ''}`}>
+            <div className={`modal-content modal-content-bounce max-w-md${bulkMargenModalClosing ? ' closing' : ''}`}>
               <div className="modal-header">
                 <h3 className="modal-title flex items-center gap-2">
                   <Percent className="w-5 h-5 text-green-600" />
@@ -1205,11 +1257,11 @@ const BranchManagementView = ({
       )}
       {/* Modal Importar precios/stock por sucursal */}
       {showBranchImportModal && (
-        <div className="modal-overlay" onClick={() => onSetShowBranchImportModal(false)}>
-          <div className="modal-content modal-content-bounce" onClick={e => e.stopPropagation()}>
+        <div className={`modal-overlay${branchImportModalClosing ? ' closing' : ''}`} onClick={onCloseBranchImportModal}>
+          <div className={`modal-content modal-content-bounce${branchImportModalClosing ? ' closing' : ''}`} onClick={e => e.stopPropagation()}>
             <div className="modal-header">
               <h3 className="modal-title">Importar Precios y Stock — {selectedBranch?.nombre}</h3>
-              <button onClick={() => onSetShowBranchImportModal(false)} className="modal-close">
+              <button onClick={onCloseBranchImportModal} className="modal-close">
                 <X className="w-5 h-5" />
               </button>
             </div>
@@ -1286,7 +1338,7 @@ const BranchManagementView = ({
                 )}
 
                 <div className="flex justify-end space-x-3 mt-6">
-                  <button type="button" onClick={() => onSetShowBranchImportModal(false)} className="btn btn-secondary" disabled={branchImportLoading}>
+                  <button type="button" onClick={onCloseBranchImportModal} className="btn btn-secondary" disabled={branchImportLoading}>
                     Cancelar
                   </button>
                   <button type="submit" className="btn btn-primary" disabled={branchImportLoading || !branchImportFile}>
@@ -1341,7 +1393,7 @@ const BranchManagementView = ({
                 )}
 
                 <div className="flex justify-end">
-                  <button onClick={() => onSetShowBranchImportModal(false)} className="btn btn-primary">
+                  <button onClick={onCloseBranchImportModal} className="btn btn-primary">
                     Cerrar
                   </button>
                 </div>
@@ -1352,7 +1404,7 @@ const BranchManagementView = ({
       )}
 
       {labelProductos && (
-        <LabelPrintModal productos={labelProductos} onClose={onCloseLabelPrint} />
+        <LabelPrintModal productos={labelProductos} onClose={onCloseLabelPrint} skuEnabled={config?.sku_enabled ?? true} />
       )}
 
       </div>
@@ -1573,7 +1625,7 @@ const BranchManagementView = ({
       {/* Delete Branch Modal */}
       {showDeleteBranchModal && (
         <div className={`modal-overlay${deleteBranchModalClosing ? ' closing' : ''}`}>
-          <div className={`modal-content max-w-md${deleteBranchModalClosing ? ' closing' : ''}`}>
+          <div className={`modal-content modal-content-bounce max-w-md${deleteBranchModalClosing ? ' closing' : ''}`}>
             <div className="modal-header">
               <h3 className="modal-title flex items-center gap-2">
                 <Trash2 className="w-5 h-5 text-red-500" />

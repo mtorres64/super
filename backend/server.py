@@ -4,7 +4,7 @@ from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials, HTTPBasic
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
-from pymongo import UpdateOne
+from pymongo import UpdateOne, ReturnDocument
 import os
 import io
 import csv
@@ -553,7 +553,36 @@ def _product_search_or(search: str) -> List[dict]:
         ]}
     else:
         nombre_cond = {"nombre": {"$regex": _accent_insensitive_pattern(term), "$options": "i"}}
-    return [nombre_cond, {"codigo_barras": {"$regex": re.escape(term), "$options": "i"}}]
+    return [
+        nombre_cond,
+        {"codigo_barras": {"$regex": re.escape(term), "$options": "i"}},
+        {"sku": {"$regex": re.escape(term), "$options": "i"}},
+    ]
+
+
+async def _peek_next_sku(empresa_id: str) -> Optional[str]:
+    """Devuelve el próximo SKU sugerido sin consumir el correlativo (solo para mostrarlo en la UI).
+    None si la empresa tiene la función de SKU desactivada."""
+    cfg = await db.configuration.find_one({"empresa_id": empresa_id}) or {}
+    if not cfg.get("sku_enabled", True):
+        return None
+    prefix = (cfg.get("sku_prefix") or "PLS").strip().upper() or "PLS"
+    counter = await db.sku_counters.find_one({"empresa_id": empresa_id})
+    numero = (counter["ultimo_numero"] if counter else 0) + 1
+    return f"{prefix}{numero:06d}"
+
+
+async def _generate_next_sku(empresa_id: str) -> str:
+    """Genera el próximo SKU correlativo de forma atómica (consume el contador)."""
+    cfg = await db.configuration.find_one({"empresa_id": empresa_id}) or {}
+    prefix = (cfg.get("sku_prefix") or "PLS").strip().upper() or "PLS"
+    counter = await db.sku_counters.find_one_and_update(
+        {"empresa_id": empresa_id},
+        {"$inc": {"ultimo_numero": 1}},
+        upsert=True,
+        return_document=ReturnDocument.AFTER,
+    )
+    return f"{prefix}{counter['ultimo_numero']:06d}"
 
 
 # --- Reportes helpers ---
@@ -736,6 +765,7 @@ class BranchProduct(BaseModel):
     margen: Optional[float] = None
     costo: Optional[float] = None
     margen_pedidosya: Optional[float] = None
+    activo_pedidosya: Optional[bool] = None
     activo: bool = True
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
@@ -793,6 +823,8 @@ class Configuration(BaseModel):
     auto_update_inventory: bool = True
     allow_negative_stock: bool = False  # sólo aplica si auto_update_inventory está activo
     auto_update_prices: bool = True
+    sku_enabled: bool = True
+    sku_prefix: str = "PLS"
 
     # System Settings
     date_format: str = "DD/MM/YYYY"
@@ -814,6 +846,7 @@ class Configuration(BaseModel):
 
     # POS Display Settings
     product_view_mode: str = "cards"  # "cards" | "rows"
+    pedidosya_mostrar_fotos_pos: bool = True  # si el POS muestra la foto de PedidosYa de fondo en las cards
 
     # Company Branding
     company_logo: Optional[str] = None  # URL or base64 of logo
@@ -854,6 +887,8 @@ class ConfigurationUpdate(BaseModel):
     auto_update_inventory: Optional[bool] = None
     allow_negative_stock: Optional[bool] = None
     auto_update_prices: Optional[bool] = None
+    sku_enabled: Optional[bool] = None
+    sku_prefix: Optional[str] = None
     date_format: Optional[str] = None
     time_format: Optional[str] = None
     language: Optional[str] = None
@@ -865,6 +900,7 @@ class ConfigurationUpdate(BaseModel):
     items_per_page: Optional[int] = None
     search_history_count: Optional[int] = None
     product_view_mode: Optional[str] = None
+    pedidosya_mostrar_fotos_pos: Optional[bool] = None
     company_logo: Optional[str] = None
     primary_color: Optional[str] = None
     secondary_color: Optional[str] = None
@@ -950,6 +986,7 @@ class Product(BaseModel):
     empresa_id: str
     nombre: str
     codigo_barras: Optional[str] = None
+    sku: Optional[str] = None
     tipo: ProductType
     kind: ProductKind = ProductKind.NORMAL
     precio: float
@@ -960,11 +997,13 @@ class Product(BaseModel):
     control_stock: bool = True
     combo_items: List[ComboItem] = []
     activo: bool = True
+    imagen_pedidosya: Optional[str] = None
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
 class ProductCreate(BaseModel):
     nombre: str
     codigo_barras: Optional[str] = None
+    sku: Optional[str] = None
     tipo: ProductType
     kind: ProductKind = ProductKind.NORMAL
     precio: float
@@ -979,6 +1018,7 @@ class ProductCreate(BaseModel):
 class ProductUpdate(BaseModel):
     nombre: Optional[str] = None
     codigo_barras: Optional[str] = None
+    sku: Optional[str] = None
     tipo: Optional[ProductType] = None
     kind: Optional[ProductKind] = None
     precio: Optional[float] = None
@@ -1060,6 +1100,10 @@ class Sale(BaseModel):
     observaciones_comprobante: Optional[str] = None
     pagos: Optional[List[PagoSplit]] = None
     factura_payload: Optional[dict] = None      # Datos mínimos AFIP/ARCA para generación de comprobante
+    # Marca manual del cajero: el cliente retiró/pagó en mostrador un pedido que había hecho por la
+    # app de PedidosYa. Es solo una etiqueta local para reportes/conciliación — no dispara ningún
+    # llamado a la API de PedidosYa (el catálogo no tiene un endpoint de "marcar pedido vendido").
+    vendido_pedidosya: bool = False
 
 class SaleCreate(BaseModel):
     items: List[SaleItem]
@@ -1073,6 +1117,7 @@ class SaleCreate(BaseModel):
     impuestos_extra_total: Optional[float] = 0.0
     condicion_iva_receptor: Optional[str] = None
     observaciones_comprobante: Optional[str] = None
+    vendido_pedidosya: Optional[bool] = False
 
 # ─── Modelos AFIP/ARCA ────────────────────────────────────────────────────────
 
@@ -1327,6 +1372,7 @@ AUDIT_PANTALLAS = {
     "compras": "Compras",
     "transferencias": "Transferencias",
     "nuevo_producto": "Nuevo producto",
+    "pedidosya": "PedidosYa (catálogo)",
 }
 AUDIT_ACCIONES = {
     "alta": "Alta",
@@ -1389,7 +1435,7 @@ async def registrar_log_precios(user: User, origen: dict, cambios: list, detalle
         pids = list({c["producto_id"] for c in cambios if c.get("producto_id")})
         bids = list({c["sucursal_id"] for c in cambios if c.get("sucursal_id")} | ({user.active_branch_id} if user.active_branch_id else set()))
         prods = {p["id"]: p for p in await db.products.find(
-            {"id": {"$in": pids}, "empresa_id": empresa_id}, {"id": 1, "nombre": 1, "codigo_barras": 1}
+            {"id": {"$in": pids}, "empresa_id": empresa_id}, {"id": 1, "nombre": 1, "codigo_barras": 1, "sku": 1}
         ).to_list(None)} if pids else {}
         branches = {b["id"]: b.get("nombre", "") for b in await db.branches.find(
             {"id": {"$in": bids}, "empresa_id": empresa_id}, {"id": 1, "nombre": 1}
@@ -1414,6 +1460,7 @@ async def registrar_log_precios(user: User, origen: dict, cambios: list, detalle
                 "producto_id": c["producto_id"],
                 "producto_nombre": c.get("producto_nombre") or p.get("nombre", ""),
                 "codigo_barras": c.get("codigo_barras") or p.get("codigo_barras"),
+                "sku": c.get("sku") or p.get("sku"),
                 "campo": c["campo"],
                 "valor_anterior": c.get("valor_anterior"),
                 "valor_nuevo": c.get("valor_nuevo"),
@@ -1456,7 +1503,7 @@ async def get_audit_logs(
             query["fecha"]["$lt"] = fecha_hasta
     if search and search.strip():
         # Cada palabra debe aparecer en alguno de los campos (AND entre palabras, OR entre campos)
-        campos = ["usuario_nombre", "usuario_email", "producto_nombre", "codigo_barras",
+        campos = ["usuario_nombre", "usuario_email", "producto_nombre", "codigo_barras", "sku",
                   "sucursal_nombre", "sucursal_sesion_nombre", "pantalla", "accion", "campo", "lote_id", "detalle"]
         ands = []
         for term in search.split()[:8]:
@@ -1576,6 +1623,7 @@ async def export_branch_products(
         rows.append({
             "nombre": product.get("nombre"),
             "codigo_barras": product.get("codigo_barras", ""),
+            "sku": product.get("sku", ""),
             "tipo": product.get("tipo"),
             "categoria": cat_map.get(product.get("categoria_id"), ""),
             "precio_global": product.get("precio"),
@@ -1646,6 +1694,7 @@ async def get_branch_products_admin(
             "product_id": product.get("id"),
             "nombre": product.get("nombre"),
             "codigo_barras": product.get("codigo_barras"),
+            "sku": product.get("sku"),
             "tipo": product.get("tipo"),
             "categoria_id": product.get("categoria_id"),
             "precio_global": product.get("precio"),
@@ -1658,6 +1707,8 @@ async def get_branch_products_admin(
             "margen_sucursal": bp.get("margen") if bp else None,
             "costo_sucursal": bp.get("costo") if bp else None,
             "activo_sucursal": bp.get("activo", True) if bp else True,
+            "imagen_pedidosya": product.get("imagen_pedidosya"),
+            "activo_pedidosya": bp.get("activo_pedidosya") if bp else None,
         })
     return {
         "items": result,
@@ -1682,6 +1733,7 @@ async def get_branch_product_single(branch_id: str, product_id: str, user: User 
         "product_id": product_id,
         "nombre": product.get("nombre"),
         "codigo_barras": product.get("codigo_barras"),
+        "sku": product.get("sku"),
         "precio_global": product.get("precio"),
         "stock_global": product.get("stock", 0),
         "branch_product_id": bp.get("id") if bp else None,
@@ -2312,9 +2364,8 @@ async def bulk_deactivate_branch_products(data: BranchProductBulkDeleteRequest, 
     if data.delete_all:
         query = {"empresa_id": user.empresa_id}
         if data.search:
-            regex = {"$regex": re.escape(data.search), "$options": "i"}
             matching = await db.products.find(
-                {"empresa_id": user.empresa_id, "$or": [{"nombre": regex}, {"codigo_barras": regex}]},
+                {"empresa_id": user.empresa_id, "$or": _product_search_or(data.search)},
                 {"id": 1}
             ).to_list(None)
             product_ids = [p["id"] for p in matching]
@@ -2362,9 +2413,8 @@ async def bulk_delete_branch_products(data: BranchProductBulkDeleteRequest, user
     if data.delete_all and data.branch_id:
         query = {"branch_id": data.branch_id, "empresa_id": user.empresa_id}
         if data.search:
-            regex = {"$regex": re.escape(data.search), "$options": "i"}
             matching_products = await db.products.find(
-                {"empresa_id": user.empresa_id, "$or": [{"nombre": regex}, {"codigo_barras": regex}]},
+                {"empresa_id": user.empresa_id, "$or": _product_search_or(data.search)},
                 {"id": 1}
             ).to_list(None)
             matching_product_ids = [p["id"] for p in matching_products]
@@ -2402,9 +2452,11 @@ async def get_branch_products(
         {"$project": {
             "_id": 0, "id": 1, "product_id": 1, "branch_id": 1, "empresa_id": 1,
             "precio": 1, "precio_por_peso": 1, "stock": 1, "stock_minimo": 1, "activo": 1,
-            "nombre": "$product.nombre", "codigo_barras": "$product.codigo_barras",
+            "activo_pedidosya": 1,
+            "nombre": "$product.nombre", "codigo_barras": "$product.codigo_barras", "sku": "$product.sku",
             "tipo": "$product.tipo", "categoria_id": "$product.categoria_id",
-            "control_stock": "$product.control_stock"
+            "control_stock": "$product.control_stock",
+            "imagen_pedidosya": "$product.imagen_pedidosya"
         }}
     ]
 
@@ -2426,6 +2478,38 @@ async def get_branch_products(
     }
 
 # Product routes
+@api_router.get("/products/next-sku")
+async def get_next_sku(user: User = Depends(require_role([UserRole.ADMIN]))):
+    """Vista previa del próximo SKU sugerido (no consume el correlativo)."""
+    return {"sku": await _peek_next_sku(user.empresa_id)}
+
+@api_router.get("/products/sku/pending-count")
+async def get_pending_sku_count(user: User = Depends(require_role([UserRole.ADMIN]))):
+    """Cuántos productos activos todavía no tienen SKU asignado (para el modal de 'Utilizar SKU')."""
+    count = await db.products.count_documents({
+        "empresa_id": user.empresa_id,
+        "activo": True,
+        "$or": [{"sku": None}, {"sku": {"$exists": False}}, {"sku": ""}],
+    })
+    return {"count": count}
+
+@api_router.post("/products/sku/generate-missing")
+async def generate_missing_skus(user: User = Depends(require_role([UserRole.ADMIN]))):
+    """Asigna SKU correlativo (prefijo configurado + número) a los productos activos que no tienen,
+    respetando el orden de alta. Pensado para el modal 'Activar y generar SKUs' de Configuración."""
+    pendientes = await db.products.find(
+        {"empresa_id": user.empresa_id, "activo": True,
+         "$or": [{"sku": None}, {"sku": {"$exists": False}}, {"sku": ""}]},
+        {"id": 1},
+    ).sort("created_at", 1).to_list(None)
+
+    asignados = 0
+    for p in pendientes:
+        nuevo_sku = await _generate_next_sku(user.empresa_id)
+        await db.products.update_one({"id": p["id"], "empresa_id": user.empresa_id}, {"$set": {"sku": nuevo_sku}})
+        asignados += 1
+    return {"assigned": asignados}
+
 @api_router.post("/products", response_model=Product)
 async def create_product(product_data: ProductCreate, request: Request, user: User = Depends(require_role([UserRole.ADMIN]))):
     # Verify category exists for this empresa
@@ -2439,7 +2523,18 @@ async def create_product(product_data: ProductCreate, request: Request, user: Us
         if existing_product:
             raise HTTPException(status_code=400, detail="Barcode already exists")
 
+    # SKU: si lo manda el usuario, debe ser único; si no, se autogenera (prefijo + correlativo)
+    sku = (product_data.sku or "").strip()
+    if sku:
+        existing_sku = await db.products.find_one({"sku": sku, "empresa_id": user.empresa_id})
+        if existing_sku:
+            raise HTTPException(status_code=400, detail="SKU already exists")
+    else:
+        cfg = await db.configuration.find_one({"empresa_id": user.empresa_id}) or {}
+        sku = await _generate_next_sku(user.empresa_id) if cfg.get("sku_enabled", True) else None
+
     product_dict = product_data.dict()
+    product_dict["sku"] = sku
     precio_costo = product_dict.pop("precio_costo", None)
     margen = round((product_dict["precio"] - precio_costo) / precio_costo * 100, 2) if precio_costo else None
     # Combos never control their own stock
@@ -2535,6 +2630,7 @@ async def export_products(
     for p in products:
         rows.append({
             "nombre": p.get("nombre"),
+            "sku": p.get("sku", ""),
             "codigo_barras": p.get("codigo_barras", ""),
             "tipo": p.get("tipo"),
             "clase": "Combo" if p.get("kind") == "combo" else "Normal",
@@ -2587,6 +2683,7 @@ async def get_import_template(user: User = Depends(require_role([UserRole.ADMIN]
         ("categoria",       18, "OBLIGATORIO. Seleccionar de la lista desplegable."),
         ("precio_costo",    16, "Opcional. Precio de compra. Calcula el margen automaticamente con el precio de venta."),
         ("codigo_barras",   20, "Opcional. Si ya existe ese codigo el producto se ACTUALIZA."),
+        ("sku",             16, "Opcional. Si se deja vacio se autogenera (prefijo + correlativo)."),
         ("stock",           12, "Opcional. Stock inicial. Por defecto: 0"),
         ("stock_minimo",    14, "Opcional. Alerta de stock bajo. Por defecto: 10"),
         ("clase",           14, "Opcional. Clase del producto: Normal o Combo. Por defecto: Normal"),
@@ -2616,11 +2713,11 @@ async def get_import_template(user: User = Depends(require_role([UserRole.ADMIN]
     ws.add_data_validation(dv_cat)
 
     dv_clase = DataValidation(type="list", formula1='"Normal,Combo"', allow_blank=True)
-    dv_clase.sqref = "I2:I1000"
+    dv_clase.sqref = "J2:J1000"
     ws.add_data_validation(dv_clase)
 
     for r in range(2, 202):
-        for c in range(1, 10):
+        for c in range(1, 11):
             cell = ws.cell(row=r, column=c)
             cell.fill   = REQ_FILL if c <= 4 else OPT_FILL
             cell.border = THIN
@@ -2691,6 +2788,7 @@ async def import_products(
 
     cfg = await db.configuration.find_one({"empresa_id": empresa_id}) or {}
     redondeo = cfg.get("redondeo_precio", 100)
+    sku_enabled = cfg.get("sku_enabled", True)
 
     def _redondear(valor: float) -> float:
         import math
@@ -2726,6 +2824,9 @@ async def import_products(
                 else:
                     codigo_barras = f"INT-{uuid.uuid4().hex[:10].upper()}"
 
+                raw_sku = row.get("sku")
+                sku = str(raw_sku).strip() if pd.notna(raw_sku) and str(raw_sku).strip() not in ("", "nan") else ""
+
                 tipo = str(row.get("tipo", "codigo_barras")).strip()
                 if tipo not in ("codigo_barras", "por_peso"):
                     tipo = "codigo_barras"
@@ -2759,7 +2860,16 @@ async def import_products(
                 if codigo_barras and not codigo_barras.startswith("INT-"):
                     existing = await db.products.find_one({"codigo_barras": codigo_barras, "empresa_id": empresa_id})
 
+                if sku and (not existing or sku != existing.get("sku")):
+                    sku_query = {"sku": sku, "empresa_id": empresa_id}
+                    if existing:
+                        sku_query["id"] = {"$ne": existing["id"]}
+                    if await db.products.find_one(sku_query):
+                        raise ValueError(f"el SKU '{sku}' ya pertenece a otro producto")
+
                 if existing:
+                    if sku:
+                        product_data["sku"] = sku
                     await db.products.update_one(
                         {"id": existing["id"], "empresa_id": empresa_id},
                         {"$set": product_data}
@@ -2780,6 +2890,7 @@ async def import_products(
                     updated += 1
                 else:
                     product_data['codigo_barras'] = codigo_barras
+                    product_data['sku'] = sku or (await _generate_next_sku(empresa_id) if sku_enabled else None)
                     product = Product(**product_data, empresa_id=empresa_id)
                     _pdoc = {k: v for k, v in product.model_dump().items() if v is not None}
                     await db.products.insert_one(_pdoc)
@@ -2874,6 +2985,7 @@ async def get_branch_import_template(
         ("categoria",     18, "OBLIGATORIO para nuevos. Seleccionar de la lista."),
         ("precio_costo",  16, "Opcional. Costo de compra. Recalcula el margen."),
         ("codigo_barras", 20, "REQUERIDO. Identifica el producto. Si no existe se crea solo en esta sucursal."),
+        ("sku",           16, "Opcional, solo para nuevos productos. Si se deja vacio se autogenera."),
         ("stock",         12, "Opcional. Stock en esta sucursal."),
         ("stock_minimo",  14, "Opcional. Stock mínimo de alerta."),
         ("clase",         14, "Opcional. Normal o Combo."),
@@ -2899,7 +3011,7 @@ async def get_branch_import_template(
     ws.add_data_validation(dv_cat)
 
     dv_clase = DataValidation(type="list", formula1='"Normal,Combo"', allow_blank=True)
-    dv_clase.sqref = "I2:I1000"
+    dv_clase.sqref = "J2:J1000"
     ws.add_data_validation(dv_clase)
 
     row = 2
@@ -2916,6 +3028,7 @@ async def get_branch_import_template(
             (cat_name,                                             REF_FILL, GRAY_BOLD),
             (bp.get("costo", ""),                                  OPT_FILL, NORM),
             (prod.get("codigo_barras", ""),                        REQ_FILL, GRAY_BOLD),
+            (prod.get("sku", ""),                                  REF_FILL, GRAY_BOLD),
             (bp.get("stock", ""),                                  OPT_FILL, NORM),
             (bp.get("stock_minimo", prod.get("stock_minimo", "")), OPT_FILL, NORM),
             (kind_str,                                             OPT_FILL, NORM),
@@ -2989,6 +3102,7 @@ async def import_branch_products(
 
     cfg = await db.configuration.find_one({"empresa_id": empresa_id}) or {}
     redondeo = cfg.get("redondeo_precio", 100)
+    sku_enabled = cfg.get("sku_enabled", True)
 
     categories = await db.categories.find({"empresa_id": empresa_id}).to_list(1000)
     cat_map = {c["nombre"].strip().lower(): c["id"] for c in categories}
@@ -3061,6 +3175,16 @@ async def import_branch_products(
                     kind = "combo" if raw_clase == "combo" else "normal"
                     stock_minimo_prod = raw_stock_min if raw_stock_min is not None else 10
 
+                    raw_sku = row.get("sku")
+                    sku = str(raw_sku).strip() if pd.notna(raw_sku) and str(raw_sku).strip() not in ("", "nan") else ""
+                    if sku and await db.products.find_one({"sku": sku, "empresa_id": empresa_id}):
+                        errors.append(f"Fila {idx+2}: el SKU '{sku}' ya pertenece a otro producto.")
+                        yield f"data: {json.dumps({'progress': int(((idx+1)/total_rows)*100), 'processed': idx+1, 'total': total_rows})}\n\n"
+                        await asyncio.sleep(0)
+                        continue
+                    if not sku:
+                        sku = await _generate_next_sku(empresa_id) if sku_enabled else None
+
                     cat_key = raw_categoria.lower()
                     categoria_id = cat_map.get(cat_key)
                     if not categoria_id:
@@ -3073,6 +3197,7 @@ async def import_branch_products(
                         empresa_id=empresa_id,
                         nombre=raw_nombre,
                         codigo_barras=codigo_barras,
+                        sku=sku,
                         tipo=tipo,
                         kind=kind,
                         precio=precio_venta,
@@ -3232,6 +3357,9 @@ async def get_product(product_id: str, user: User = Depends(get_current_user)):
 async def get_product_by_barcode(barcode: str, user: User = Depends(get_current_user)):
     product = await db.products.find_one({"codigo_barras": barcode, "empresa_id": user.empresa_id, "activo": True})
     if not product:
+        # Fallback: permite escanear/leer también una etiqueta con el SKU
+        product = await db.products.find_one({"sku": barcode, "empresa_id": user.empresa_id, "activo": True})
+    if not product:
         raise HTTPException(status_code=404, detail="Product not found")
     return Product(**product)
 
@@ -3240,8 +3368,7 @@ async def bulk_update_control_stock(data: BulkUpdateControlStockRequest, user: U
     if data.delete_all:
         query = {"empresa_id": user.empresa_id}
         if data.search:
-            regex = {"$regex": re.escape(data.search), "$options": "i"}
-            query["$or"] = [{"nombre": regex}, {"codigo_barras": regex}]
+            query["$or"] = _product_search_or(data.search)
         products = await db.products.find(query, {"id": 1}).to_list(None)
         ids = [p["id"] for p in products]
     else:
@@ -3261,6 +3388,15 @@ async def update_product(product_id: str, product_data: ProductUpdate, request: 
     if not existing_product:
         raise HTTPException(status_code=404, detail="Product not found")
 
+    if product_data.sku is not None:
+        sku = product_data.sku.strip()
+        if not sku:
+            raise HTTPException(status_code=400, detail="SKU cannot be empty")
+        if sku != existing_product.get("sku"):
+            existing_sku = await db.products.find_one({"sku": sku, "empresa_id": user.empresa_id, "id": {"$ne": product_id}})
+            if existing_sku:
+                raise HTTPException(status_code=400, detail="SKU already exists")
+
     # Update fields (handle None-exclusive fields carefully)
     update_data = {k: v for k, v in product_data.dict().items() if v is not None}
     precio_costo = update_data.pop("precio_costo", None)
@@ -3271,6 +3407,8 @@ async def update_product(product_id: str, product_data: ProductUpdate, request: 
         update_data['activo'] = product_data.activo
     if product_data.combo_items is not None:
         update_data['combo_items'] = [ci.dict() for ci in product_data.combo_items]
+    if product_data.sku is not None:
+        update_data['sku'] = product_data.sku.strip()
 
     # Determine final kind (could be updated or existing)
     final_kind = update_data.get("kind") or existing_product.get("kind", "normal")
@@ -3317,8 +3455,7 @@ async def bulk_delete_products(data: BulkDeleteRequest, user: User = Depends(req
     if data.delete_all:
         query = {"empresa_id": user.empresa_id}
         if data.search:
-            regex = {"$regex": re.escape(data.search), "$options": "i"}
-            query["$or"] = [{"nombre": regex}, {"codigo_barras": regex}]
+            query["$or"] = _product_search_or(data.search)
         products_to_delete = await db.products.find(query, {"id": 1}).to_list(None)
         ids = [p["id"] for p in products_to_delete]
     else:
@@ -3976,6 +4113,7 @@ async def create_sale(sale_data: SaleCreate, user: User = Depends(get_current_us
         condicion_iva_receptor=sale_data.condicion_iva_receptor,
         observaciones_comprobante=sale_data.observaciones_comprobante,
         tipo_comprobante=sale_data.tipo_comprobante,
+        vendido_pedidosya=sale_data.vendido_pedidosya or False,
     )
 
     await db.sales.insert_one(sale.dict())
@@ -4245,6 +4383,7 @@ async def update_sale(sale_id: str, sale_data: SaleCreate, user: User = Depends(
         "impuestos_extra_total": impuestos_extra_total,
         "condicion_iva_receptor": sale_data.condicion_iva_receptor,
         "observaciones_comprobante": sale_data.observaciones_comprobante,
+        "vendido_pedidosya": sale_data.vendido_pedidosya or False,
         "fecha_modificacion": datetime.now(timezone.utc).isoformat(),
     }
     await db.sales.update_one({"id": sale_id}, {"$set": update_fields})
@@ -4304,6 +4443,13 @@ async def get_sales(
             logger.warning(f"Skipping invalid sale {sale.get('id')}: {e}")
     return result
 
+@api_router.get("/sales/{sale_id}", response_model=Sale)
+async def get_sale(sale_id: str, user: User = Depends(get_current_user)):
+    sale = await db.sales.find_one({"id": sale_id, "empresa_id": user.empresa_id})
+    if not sale:
+        raise HTTPException(status_code=404, detail="Venta no encontrada")
+    return Sale(**sale)
+
 @api_router.get("/returns", response_model=List[SaleReturn])
 async def get_all_returns(user: User = Depends(get_current_user)):
     returns = await db.sale_returns.find({"empresa_id": user.empresa_id}).sort("fecha", -1).to_list(10000)
@@ -4340,7 +4486,7 @@ async def get_reporte_margenes(
     hasta_local = datetime.strptime(fecha_hasta, "%Y-%m-%d").replace(
         hour=23, minute=59, second=59, tzinfo=AR_TZ
     )
-    _validar_rango_fechas(desde_local, hasta_local)
+    _validar_rango_fechas(desde_local, hasta_local, max_dias=366)
     desde_utc = desde_local.astimezone(timezone.utc)
     hasta_utc = hasta_local.astimezone(timezone.utc)
 
@@ -4805,6 +4951,7 @@ async def get_reporte_ventas(
     branch_id: Optional[str] = Query(None),
     cajero_id: Optional[str] = Query(None),
     search: Optional[str] = Query(None),
+    canal: Optional[str] = Query(None, description="'local' | 'pedidosya' — sin filtrar si se omite"),
     page: int = Query(1, ge=1),
     per_page: int = Query(20, ge=1, le=5000),  # el tope alto es para el export (todo el rango, no paginado)
     user: User = Depends(get_current_user),
@@ -4841,6 +4988,10 @@ async def get_reporte_ventas(
             query["branch_id"] = branch_id
         if cajero_id and cajero_id != "all":
             query["cajero_id"] = cajero_id
+    if canal == "pedidosya":
+        query["vendido_pedidosya"] = True
+    elif canal == "local":
+        query["vendido_pedidosya"] = {"$ne": True}
     if search and search.strip():
         term = re.escape(search.strip())
         query["$or"] = [
@@ -4851,7 +5002,7 @@ async def get_reporte_ventas(
     # --- Paso 1: stats/gráfico/top productos en streaming, sin materializar la lista completa ---
     stats_projection = {
         "id": 1, "fecha": 1, "branch_id": 1, "total": 1, "metodo_pago": 1,
-        "pagos": 1, "estado": 1,
+        "pagos": 1, "estado": 1, "vendido_pedidosya": 1,
         "items.producto_id": 1, "items.nombre": 1, "items.cantidad": 1, "items.precio_unitario": 1,
     }
     total_sales = 0
@@ -4876,6 +5027,7 @@ async def get_reporte_ventas(
         sale_summaries.append({
             "id": sid, "total": total, "metodo_pago": s.get("metodo_pago"),
             "pagos": s.get("pagos") or [], "day_key": day_key,
+            "vendido_pedidosya": bool(s.get("vendido_pedidosya")),
         })
 
         bkey = s.get("branch_id") or "global"
@@ -4911,11 +5063,16 @@ async def get_reporte_ventas(
                     product_totals[pkey]["total"] -= qty * float(item.get("precio_unitario") or 0)
 
     total_revenue = 0.0
+    pedidosya_sales = 0
+    pedidosya_revenue = 0.0
     payment_methods: dict = {}
     daily: dict = {}
     for s in sale_summaries:
         net = max(0.0, s["total"] - returns_by_sale.get(s["id"], 0.0))
         total_revenue += net
+        if s["vendido_pedidosya"]:
+            pedidosya_sales += 1
+            pedidosya_revenue += net
 
         if s["day_key"]:
             d = daily.setdefault(s["day_key"], {"total": 0.0, "count": 0})
@@ -4998,6 +5155,8 @@ async def get_reporte_ventas(
             "averageSale": round(average_sale, 2),
             "paymentMethods": payment_methods,
             "branchStats": branch_stats,
+            "totalPedidosya": pedidosya_sales,
+            "totalPedidosyaRevenue": round(pedidosya_revenue, 2),
         },
         "daily": daily_list,
         "topProducts": top_products,
@@ -5273,7 +5432,7 @@ async def get_dashboard_stats(user: User = Depends(get_current_user)):
     # Proyección: este resumen solo usa id/total/branch_id de cada venta, no hace falta
     # traer los items ni los campos de AFIP de cada una (esto se llama en cada carga
     # del home, es el endpoint más golpeado de toda la app).
-    today_sales = await db.sales.find(sales_filter, {"id": 1, "total": 1, "branch_id": 1}).to_list(1000)
+    today_sales = await db.sales.find(sales_filter, {"id": 1, "total": 1, "branch_id": 1, "vendido_pedidosya": 1}).to_list(1000)
     today_sale_ids = [s['id'] for s in today_sales]
     today_returns = await db.sale_returns.find(
         {"sale_id": {"$in": today_sale_ids}, "empresa_id": user.empresa_id},
@@ -5284,6 +5443,9 @@ async def get_dashboard_stats(user: User = Depends(get_current_user)):
         returned_by_sale_today[ret["sale_id"]] = returned_by_sale_today.get(ret["sale_id"], 0) + ret["total"]
     total_ventas_hoy = sum(sale['total'] - returned_by_sale_today.get(sale['id'], 0) for sale in today_sales)
     numero_ventas_hoy = len(today_sales)
+    pedidosya_sales_today = [s for s in today_sales if s.get("vendido_pedidosya")]
+    total_pedidosya_hoy = sum(sale['total'] - returned_by_sale_today.get(sale['id'], 0) for sale in pedidosya_sales_today)
+    numero_pedidosya_hoy = len(pedidosya_sales_today)
 
     # Per-branch breakdown for admin
     ventas_por_sucursal = []
@@ -5358,7 +5520,9 @@ async def get_dashboard_stats(user: User = Depends(get_current_user)):
         "ventas_hoy": {
             "total": total_ventas_hoy,
             "cantidad": numero_ventas_hoy,
-            "por_sucursal": ventas_por_sucursal
+            "por_sucursal": ventas_por_sucursal,
+            "pedidosya_total": total_pedidosya_hoy,
+            "pedidosya_cantidad": numero_pedidosya_hoy,
         },
         "productos": {
             "total": total_productos,
@@ -7856,6 +8020,22 @@ class PedidosYaBulkPrecioRequest(BaseModel):
     kind: Optional[str] = None
     estado: Optional[str] = None
 
+class PedidosYaPrecioSugeridoItem(BaseModel):
+    product_id: str
+    precio_nuevo: float  # nuevo precio de venta en la sucursal (ya aplicado), base para el margen guardado
+
+class PedidosYaPrecioSugeridoRequest(BaseModel):
+    branch_id: str
+    items: List[PedidosYaPrecioSugeridoItem]
+
+class PedidosYaPrecioAbsolutoItem(BaseModel):
+    product_id: str
+    precio: float  # precio final a publicar en PedidosYa (no un %, el valor ya calculado)
+
+class PedidosYaPrecioAbsolutoBulkRequest(BaseModel):
+    branch_id: str
+    items: List[PedidosYaPrecioAbsolutoItem]
+
 class PedidosYaBulkToggleRequest(BaseModel):
     branch_id: str
     activo: bool
@@ -8111,7 +8291,7 @@ async def test_pedidosya_conexion(user: User = Depends(require_modulo("pedidosya
     await _get_pedidosya_token(user.empresa_id, cfg)
     return {"ok": True, "mensaje": "Conexión exitosa, token obtenido correctamente.", "environment": cfg.get("environment", "production")}
 
-def _pedidosya_build_products_query(empresa_id: str, search: Optional[str], category_id: Optional[str], kind: Optional[str]) -> dict:
+def _pedidosya_build_products_query(empresa_id: str, search: Optional[str], category_id: Optional[str], kind: Optional[str], product_ids: Optional[List[str]] = None) -> dict:
     query = {"empresa_id": empresa_id, "activo": True}
     if search:
         query["$or"] = _product_search_or(search)
@@ -8119,9 +8299,11 @@ def _pedidosya_build_products_query(empresa_id: str, search: Optional[str], cate
         query["categoria_id"] = category_id
     if kind:
         query["kind"] = kind
+    if product_ids is not None:
+        query["id"] = {"$in": product_ids}
     return query
 
-async def _pedidosya_build_catalog_items(empresa_id: str, branch_id: str, search: Optional[str], category_id: Optional[str], kind: Optional[str], estado: Optional[str], en_catalogo: Optional[str] = None) -> list:
+async def _pedidosya_build_catalog_items(empresa_id: str, branch_id: str, search: Optional[str], category_id: Optional[str], kind: Optional[str], estado: Optional[str], en_catalogo: Optional[str] = None, product_ids: Optional[List[str]] = None) -> list:
     """Arma la lista de productos de la sucursal cruzada con el catálogo remoto de PedidosYa (existe,
     activo, precio, imagen, margen). La usan tanto el listado paginado como la exportación a Excel/CSV.
 
@@ -8133,7 +8315,7 @@ async def _pedidosya_build_catalog_items(empresa_id: str, branch_id: str, search
     token = await _get_pedidosya_token(empresa_id, cfg)
     skus_existentes, skus_activos, precios_pedidosya, imagenes_pedidosya = await _pedidosya_fetch_catalog_skus(cfg, token, vendor_id)
 
-    query = _pedidosya_build_products_query(empresa_id, search, category_id, kind)
+    query = _pedidosya_build_products_query(empresa_id, search, category_id, kind, product_ids)
     products = await db.products.find(query).to_list(None)
     product_ids = [p.get("id") for p in products]
     bps = await db.branch_products.find({
@@ -8145,12 +8327,24 @@ async def _pedidosya_build_catalog_items(empresa_id: str, branch_id: str, search
 
     all_items = []
     margen_updates = []
+    imagen_updates = []
+    activo_pedidosya_updates = []
     for p in products:
         bp = bp_map.get(p.get("id"))
         codigo = p.get("codigo_barras")
         sku = _pedidosya_sku(codigo)
         existe_en_pedidosya = bool(sku) and sku in skus_existentes
         activo_pedidosya = bool(sku) and sku in skus_activos
+        imagen_pedidosya = imagenes_pedidosya.get(sku) if sku else None
+        # Guardamos la foto en el producto para poder mostrarla también en las grillas de Productos
+        # y de Sucursal, no solo acá: solo se escribe cuando cambió, para no pegarle a Mongo en cada
+        # fetch del catálogo (esto se llama seguido: paginado, prefetch, altas, cambios de precio...).
+        if imagen_pedidosya and imagen_pedidosya != p.get("imagen_pedidosya"):
+            imagen_updates.append(UpdateOne({"id": p["id"]}, {"$set": {"imagen_pedidosya": imagen_pedidosya}}))
+        # Igual con "publicado en PedidosYa", pero en branch_products (es por sucursal): así el POS
+        # puede mostrar la insignia sin tener que consultar la API remota en cada carga del punto de venta.
+        if bp and bp.get("activo_pedidosya") != activo_pedidosya:
+            activo_pedidosya_updates.append(UpdateOne({"id": bp["id"]}, {"$set": {"activo_pedidosya": activo_pedidosya}}))
         if estado == "publicado" and not activo_pedidosya:
             continue
         if estado == "no_publicado" and activo_pedidosya:
@@ -8174,6 +8368,7 @@ async def _pedidosya_build_catalog_items(empresa_id: str, branch_id: str, search
             "product_id": p.get("id"),
             "nombre": p.get("nombre"),
             "codigo_barras": codigo,
+            "sku": p.get("sku"),
             "categoria_id": p.get("categoria_id"),
             "tipo": p.get("tipo"),
             "kind": p.get("kind"),
@@ -8185,12 +8380,16 @@ async def _pedidosya_build_catalog_items(empresa_id: str, branch_id: str, search
             "puede_sincronizar": existe_en_pedidosya,
             "existe_en_pedidosya": existe_en_pedidosya,
             "activo_pedidosya": activo_pedidosya,
-            "imagen_pedidosya": imagenes_pedidosya.get(sku) if sku else None,
+            "imagen_pedidosya": imagen_pedidosya,
         })
 
     if margen_updates:
         # Backfill: solo se escribe la primera vez que a un producto le faltaba el margen guardado.
         await db.branch_products.bulk_write(margen_updates, ordered=False)
+    if imagen_updates:
+        await db.products.bulk_write(imagen_updates, ordered=False)
+    if activo_pedidosya_updates:
+        await db.branch_products.bulk_write(activo_pedidosya_updates, ordered=False)
 
     return all_items
 
@@ -8263,6 +8462,7 @@ async def export_pedidosya_productos(
         rows.append({
             "producto": it.get("nombre"),
             "codigo_barras": it.get("codigo_barras") or "",
+            "sku": it.get("sku") or "",
             "categoria": cat_map.get(it.get("categoria_id"), ""),
             "clase": "Combo" if it.get("kind") == "combo" else "Normal",
             "precio_sucursal": it.get("precio_sucursal"),
@@ -8296,7 +8496,7 @@ async def _pedidosya_catalog_update(empresa_id: str, branch_id: str, product_id:
     base_url = _pedidosya_base_url(cfg.get("environment", "production"))
 
     sku = _pedidosya_sku(product["codigo_barras"])
-    skus_existentes, _, _, _ = await _pedidosya_fetch_catalog_skus(cfg, token, vendor_id)
+    skus_existentes, _, precios_pedidosya, _ = await _pedidosya_fetch_catalog_skus(cfg, token, vendor_id)
     if sku not in skus_existentes:
         raise HTTPException(
             status_code=400,
@@ -8323,7 +8523,7 @@ async def _pedidosya_catalog_update(empresa_id: str, branch_id: str, product_id:
     if resp.status_code != 202:
         raise HTTPException(status_code=502, detail=f"PedidosYa rechazó la actualización ({resp.status_code}): {resp.text[:300]}")
 
-    return {"product": product, "job_data": resp.json()}
+    return {"product": product, "job_data": resp.json(), "precio_anterior": precios_pedidosya.get(sku)}
 
 @pedidosya_router.put("/catalogo/toggle")
 async def toggle_pedidosya_producto(data: PedidosYaToggleRequest, user: User = Depends(require_modulo("pedidosya"))):
@@ -8345,7 +8545,7 @@ async def toggle_pedidosya_producto(data: PedidosYaToggleRequest, user: User = D
     return {"ok": True, "job_id": job_data.get("job_id"), "job_status": job_data.get("job_status")}
 
 @pedidosya_router.put("/catalogo/precio")
-async def actualizar_precio_pedidosya(data: PedidosYaPrecioRequest, user: User = Depends(require_modulo("pedidosya"))):
+async def actualizar_precio_pedidosya(data: PedidosYaPrecioRequest, request: Request, user: User = Depends(require_modulo("pedidosya"))):
     """Actualiza el precio de un producto puntual en el catálogo de PedidosYa (PUT asíncrono, resultado por webhook)."""
     if data.precio < 0:
         raise HTTPException(status_code=400, detail="El precio no puede ser negativo")
@@ -8367,10 +8567,19 @@ async def actualizar_precio_pedidosya(data: PedidosYaPrecioRequest, user: User =
         "job_status": job_data.get("job_status"),
         "created_at": datetime.now(timezone.utc),
     })
+    await registrar_log_precios(
+        user, _audit_origen(request, "pedidosya", "edicion_individual"),
+        [{
+            "producto_id": data.product_id,
+            "sucursal_id": data.branch_id,
+            "campo": "precio_pedidosya",
+            "valor_anterior": result.get("precio_anterior"),
+            "valor_nuevo": data.precio,
+        }])
     return {"ok": True, "job_id": job_data.get("job_id"), "job_status": job_data.get("job_status")}
 
 @pedidosya_router.put("/catalogo/precio-alta")
-async def guardar_precio_alta_pedidosya(data: PedidosYaPrecioAltaRequest, user: User = Depends(require_modulo("pedidosya"))):
+async def guardar_precio_alta_pedidosya(data: PedidosYaPrecioAltaRequest, request: Request, user: User = Depends(require_modulo("pedidosya"))):
     """Guarda localmente el precio con el que se va a dar de alta (función BETA) un producto que todavía
     no existe en el catálogo remoto de PedidosYa. No llama a la API de PedidosYa — recién se usa cuando
     se confirma el alta (ver _pedidosya_alta_bulk_core)."""
@@ -8382,11 +8591,21 @@ async def guardar_precio_alta_pedidosya(data: PedidosYaPrecioAltaRequest, user: 
     bp = await db.branch_products.find_one({"product_id": data.product_id, "branch_id": data.branch_id, "empresa_id": user.empresa_id})
     if not bp:
         raise HTTPException(status_code=400, detail="El producto no tiene precio de venta configurado en esta sucursal todavía.")
+    precio_anterior = bp.get("precio_pedidosya_alta")
     update_fields = {"precio_pedidosya_alta": data.precio}
     margen_pedidosya = _calc_margen_pedidosya(bp.get("precio"), data.precio)
     if margen_pedidosya is not None:
         update_fields["margen_pedidosya"] = margen_pedidosya
     await db.branch_products.update_one({"id": bp["id"]}, {"$set": update_fields})
+    await registrar_log_precios(
+        user, _audit_origen(request, "pedidosya", "edicion_individual"),
+        [{
+            "producto_id": data.product_id,
+            "sucursal_id": data.branch_id,
+            "campo": "precio_pedidosya_alta",
+            "valor_anterior": precio_anterior,
+            "valor_nuevo": data.precio,
+        }])
     return {"ok": True}
 
 async def _pedidosya_alta_bulk_core(empresa_id: str, branch_id: str, aplicar_a_todos: bool, product_ids: Optional[List[str]], search: Optional[str], category_id: Optional[str], kind: Optional[str]) -> dict:
@@ -8520,7 +8739,7 @@ async def dar_alta_pedidosya_producto_bulk(data: PedidosYaBulkAltaRequest, user:
     )
 
 @pedidosya_router.put("/catalogo/precio-bulk")
-async def actualizar_precio_pedidosya_bulk(data: PedidosYaBulkPrecioRequest, user: User = Depends(require_modulo("pedidosya"))):
+async def actualizar_precio_pedidosya_bulk(data: PedidosYaBulkPrecioRequest, request: Request, user: User = Depends(require_modulo("pedidosya"))):
     """Incrementa/decrementa por porcentaje el precio en PedidosYa de varios productos a la vez (un solo PUT asíncrono).
 
     El nuevo precio se calcula del lado del servidor a partir del precio que PedidosYa tiene hoy para
@@ -8577,7 +8796,7 @@ async def actualizar_precio_pedidosya_bulk(data: PedidosYaBulkPrecioRequest, use
             continue
         nuevo_precio = round(max(0, precio_actual * factor), 2)
         payload_products.append({"sku": sku, "price": nuevo_precio})
-        actualizados.append({"product_id": pid, "sku": sku, "precio": nuevo_precio})
+        actualizados.append({"product_id": pid, "sku": sku, "precio": nuevo_precio, "precio_anterior": precio_actual})
 
     if not payload_products:
         return {"ok": True, "actualizados": 0, "detalle": [], "omitidos": omitidos, "job_id": None, "job_status": None}
@@ -8626,6 +8845,158 @@ async def actualizar_precio_pedidosya_bulk(data: PedidosYaBulkPrecioRequest, use
         }
         for a in actualizados
     ])
+    await registrar_log_precios(
+        user, _audit_origen(request, "pedidosya", "edicion_masiva"),
+        [{
+            "producto_id": a["product_id"],
+            "sucursal_id": data.branch_id,
+            "campo": "precio_pedidosya",
+            "valor_anterior": a["precio_anterior"],
+            "valor_nuevo": a["precio"],
+        } for a in actualizados],
+        detalle=f"{'Incremento' if data.tipo == 'incrementar' else 'Decremento'} {data.valor}%")
+    return {
+        "ok": True,
+        "actualizados": len(actualizados),
+        "detalle": actualizados,
+        "omitidos": omitidos,
+        "job_id": job_data.get("job_id"),
+        "job_status": job_data.get("job_status"),
+    }
+
+@pedidosya_router.post("/catalogo/precio-sugerido")
+async def precio_sugerido_pedidosya(data: PedidosYaPrecioSugeridoRequest, user: User = Depends(require_modulo("pedidosya"))):
+    """Tras repreciar productos en una sucursal (p.ej. al aplicar una compra), dice cuáles de ellos
+    están publicados en PedidosYa y necesitan actualizar también su precio ahí para mantener el
+    margen guardado (margen_pedidosya) sobre el nuevo precio de venta. Solo informa — no modifica nada,
+    ni acá ni en PedidosYa; lo hace /catalogo/precio-absoluto-bulk cuando el usuario confirma."""
+    if not data.items:
+        return {"items": []}
+    product_ids = [it.product_id for it in data.items]
+    precio_nuevo_by_pid = {it.product_id: it.precio_nuevo for it in data.items}
+    catalog_items = await _pedidosya_build_catalog_items(
+        user.empresa_id, data.branch_id, None, None, None, None, None, product_ids=product_ids
+    )
+    result = []
+    for it in catalog_items:
+        if not it["activo_pedidosya"] or it["margen_pedidosya"] is None:
+            continue
+        precio_nuevo_sucursal = precio_nuevo_by_pid.get(it["product_id"])
+        if precio_nuevo_sucursal is None:
+            continue
+        precio_pedidosya_sugerido = round(precio_nuevo_sucursal * (1 + it["margen_pedidosya"] / 100), 2)
+        precio_pedidosya_actual = it["precio_pedidosya"]
+        if precio_pedidosya_actual is not None and abs(precio_pedidosya_sugerido - float(precio_pedidosya_actual)) < 0.01:
+            continue  # ya está al precio que corresponde, no hace falta tocarlo
+        result.append({
+            "product_id": it["product_id"],
+            "nombre": it["nombre"],
+            "categoria_id": it["categoria_id"],
+            "imagen_pedidosya": it["imagen_pedidosya"],
+            "precio_pedidosya_actual": precio_pedidosya_actual,
+            "precio_pedidosya_sugerido": precio_pedidosya_sugerido,
+            "margen_pedidosya": it["margen_pedidosya"],
+        })
+    return {"items": result}
+
+@pedidosya_router.put("/catalogo/precio-absoluto-bulk")
+async def actualizar_precio_absoluto_pedidosya_bulk(data: PedidosYaPrecioAbsolutoBulkRequest, request: Request, user: User = Depends(require_modulo("pedidosya"))):
+    """Aplica precios absolutos puntuales (cada producto con su propio precio final) en PedidosYa, en
+    un solo PUT. A diferencia de /catalogo/precio-bulk (que aplica un % parejo sobre el precio vigente),
+    acá cada producto ya trae su precio de destino calculado — se usa tras /catalogo/precio-sugerido."""
+    if not data.items:
+        raise HTTPException(status_code=400, detail="No hay productos para actualizar")
+    branch = await db.branches.find_one({"id": data.branch_id, "empresa_id": user.empresa_id})
+    if not branch:
+        raise HTTPException(status_code=404, detail="Sucursal no encontrada")
+
+    cfg = await _get_pedidosya_config_or_400(user.empresa_id)
+    vendor_id = _pedidosya_vendor_id(cfg, data.branch_id)
+    token = await _get_pedidosya_token(user.empresa_id, cfg)
+    base_url = _pedidosya_base_url(cfg.get("environment", "production"))
+    skus_existentes, _, precios_pedidosya, _ = await _pedidosya_fetch_catalog_skus(cfg, token, vendor_id)
+
+    product_ids = [it.product_id for it in data.items]
+    precio_by_pid = {it.product_id: it.precio for it in data.items}
+    products = await db.products.find({"id": {"$in": product_ids}, "empresa_id": user.empresa_id}).to_list(len(product_ids))
+
+    payload_products = []
+    actualizados = []
+    omitidos = []
+    for p in products:
+        pid = p.get("id")
+        codigo = p.get("codigo_barras")
+        sku = _pedidosya_sku(codigo)
+        if not codigo:
+            omitidos.append({"product_id": pid, "motivo": "Sin código de barras"})
+            continue
+        if sku not in skus_existentes:
+            omitidos.append({"product_id": pid, "motivo": "No existe en PedidosYa"})
+            continue
+        precio = precio_by_pid.get(pid)
+        if precio is None or precio < 0:
+            omitidos.append({"product_id": pid, "motivo": "Precio inválido"})
+            continue
+        precio = round(precio, 2)
+        payload_products.append({"sku": sku, "price": precio})
+        actualizados.append({"product_id": pid, "sku": sku, "precio": precio, "precio_anterior": precios_pedidosya.get(sku)})
+
+    if not payload_products:
+        return {"ok": True, "actualizados": 0, "detalle": [], "omitidos": omitidos, "job_id": None, "job_status": None}
+
+    try:
+        async with httpx.AsyncClient() as client_http:
+            resp = await client_http.put(
+                f"{base_url}/v2/chains/{cfg['chain_id']}/vendors/{vendor_id}/catalog",
+                json={"products": payload_products},
+                headers={"Authorization": f"Bearer {token}"},
+                timeout=30,
+            )
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"Error al conectar con PedidosYa: {e}")
+
+    if resp.status_code != 202:
+        raise HTTPException(status_code=502, detail=f"PedidosYa rechazó la actualización ({resp.status_code}): {resp.text[:300]}")
+
+    bps_actualizados = await db.branch_products.find({
+        "product_id": {"$in": [a["product_id"] for a in actualizados]},
+        "branch_id": data.branch_id,
+        "empresa_id": user.empresa_id,
+    }).to_list(None)
+    bp_by_pid = {bp["product_id"]: bp for bp in bps_actualizados}
+    margen_updates = []
+    for a in actualizados:
+        bp = bp_by_pid.get(a["product_id"])
+        margen_pedidosya = _calc_margen_pedidosya(bp.get("precio") if bp else None, a["precio"])
+        if bp and margen_pedidosya is not None:
+            margen_updates.append(UpdateOne({"id": bp["id"]}, {"$set": {"margen_pedidosya": margen_pedidosya}}))
+    if margen_updates:
+        await db.branch_products.bulk_write(margen_updates, ordered=False)
+
+    job_data = resp.json()
+    await db.pedidosya_sync_log.insert_many([
+        {
+            "id": str(uuid.uuid4()),
+            "empresa_id": user.empresa_id,
+            "branch_id": data.branch_id,
+            "product_id": a["product_id"],
+            "sku": a["sku"],
+            "precio_solicitado": a["precio"],
+            "job_id": job_data.get("job_id"),
+            "job_status": job_data.get("job_status"),
+            "created_at": datetime.now(timezone.utc),
+        }
+        for a in actualizados
+    ])
+    await registrar_log_precios(
+        user, _audit_origen(request, "pedidosya", "edicion_masiva"),
+        [{
+            "producto_id": a["product_id"],
+            "sucursal_id": data.branch_id,
+            "campo": "precio_pedidosya",
+            "valor_anterior": a["precio_anterior"],
+            "valor_nuevo": a["precio"],
+        } for a in actualizados])
     return {
         "ok": True,
         "actualizados": len(actualizados),
@@ -8788,6 +9159,14 @@ logger = logging.getLogger(__name__)
 
 @app.on_event("startup")
 async def startup_tasks():
+    try:
+        await db.command({
+            "createIndexes": "products",
+            "indexes": [{"key": {"empresa_id": 1, "sku": 1}, "name": "empresa_id_1_sku_1", "unique": True, "sparse": True}]
+        })
+    except Exception as _e:
+        logger.error(f"FAILED to create sku sparse index: {_e}")
+
     async def periodic_alerts():
         while True:
             try:

@@ -1,4 +1,5 @@
 import React from 'react';
+import { API } from '../../App';
 import { formatAmount } from '../../lib/utils';
 import LogoUploader from '../LogoUploader';
 import UserManagement from '../UserManagement';
@@ -26,7 +27,11 @@ import {
   Sun,
   FileText,
   Search,
-  ScrollText
+  ScrollText,
+  X,
+  Store,
+  CheckCircle2,
+  XCircle,
 } from 'lucide-react';
 import { COLOR_THEMES, getContrastColor } from './index';
 
@@ -64,6 +69,31 @@ const SettingsView = ({
   handleTestAfip,
   darkMode,
   onDarkModeToggle,
+  showSkuEnableModal,
+  skuEnableModalClosing,
+  pendingSkuCount,
+  skuEnableBusy,
+  skuEnableModalPrefix,
+  setSkuEnableModalPrefix,
+  onToggleSkuEnabled,
+  onCancelSkuEnable,
+  onConfirmSkuEnableOnly,
+  onConfirmSkuEnableAndGenerate,
+  showPedidosYaTab,
+  loadingPyConfig,
+  pyConfigInfo,
+  pyForm,
+  updatePyForm,
+  updatePyVendorRow,
+  pySaving,
+  onSavePyConfig,
+  pyTesting,
+  pyTestResult,
+  onTestPyConnection,
+  showPySaveModal,
+  pySaveModalClosing,
+  onCancelPySave,
+  onConfirmPySave,
 }) => {
   const tabs = [
     { id: 'company', label: 'Empresa', icon: Building2 },
@@ -74,6 +104,7 @@ const SettingsView = ({
     { id: 'interface', label: 'Interfaz', icon: Grid3X3 },
     { id: 'receipt', label: 'Recibos', icon: Receipt },
     { id: 'afip', label: 'ARCA / AFIP', icon: FileText },
+    ...(showPedidosYaTab ? [{ id: 'pedidosya', label: 'PedidosYa', icon: Store }] : []),
     { id: 'logs', label: 'Logs', icon: ScrollText },
   ];
 
@@ -484,6 +515,38 @@ const SettingsView = ({
                     Stock mínimo asignado automáticamente a nuevos productos
                   </p>
                 </div>
+
+                <div className="flex items-center justify-between p-4 bg-gray-50 rounded-lg">
+                  <div>
+                    <h4 className="font-medium text-gray-900">Utilizar SKU</h4>
+                    <p className="text-sm text-gray-500">Asigna un código interno correlativo a cada producto, además del código de barras</p>
+                  </div>
+                  <label className="switch">
+                    <input
+                      type="checkbox"
+                      checked={config?.sku_enabled ?? true}
+                      onChange={(e) => onToggleSkuEnabled(e.target.checked)}
+                    />
+                    <span className="slider"></span>
+                  </label>
+                </div>
+
+                {(config?.sku_enabled ?? true) && (
+                  <div className="form-group">
+                    <label className="form-label">Prefijo de SKU</label>
+                    <input
+                      type="text"
+                      maxLength={10}
+                      className="form-input"
+                      style={{ maxWidth: '200px' }}
+                      value={config?.sku_prefix ?? 'PLS'}
+                      onChange={(e) => updateConfig('sku_prefix', e.target.value.toUpperCase())}
+                    />
+                    <p className="text-sm text-gray-500 mt-1">
+                      Se antepone al número correlativo de cada producto nuevo (ej: {(config?.sku_prefix || 'PLS')}000001). Cambiarlo solo afecta a los productos que se creen de ahora en más.
+                    </p>
+                  </div>
+                )}
 
                 <div className="flex items-center justify-between p-4 bg-gray-50 rounded-lg">
                   <div>
@@ -1270,8 +1333,238 @@ const SettingsView = ({
             </div>
           )}
 
+          {/* PedidosYa */}
+          {activeTab === 'pedidosya' && (
+            loadingPyConfig ? (
+              <div className="flex items-center justify-center h-40">
+                <div className="spinner w-8 h-8" />
+              </div>
+            ) : (
+              <div className="space-y-6">
+                <div className="flex items-center justify-between mb-2">
+                  <h3 className="text-lg font-semibold text-gray-900 flex items-center gap-2">
+                    Catálogo <span className="pedidosya-brand">PedidosYa</span>
+                    <img src="/pedidosya-icon.png" alt="PedidosYa" className="pedidosya-icon-inline" />
+                  </h3>
+                  <span className={`px-3 py-1 text-xs font-medium rounded-full ${pyConfigInfo?.configurado ? 'bg-green-100 text-green-800' : 'bg-yellow-100 text-yellow-800'}`}>
+                    {pyConfigInfo?.configurado ? 'Configurado' : 'Falta completar'}
+                  </span>
+                </div>
+
+                <p className="text-sm text-gray-500">
+                  Estos datos se obtienen en el Partner Portal de PedidosYa: pestaña "API" (Gestión de Secretos) y pestaña "Identificador de la tienda", dentro de Shops Integrations.
+                </p>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                  <div className="form-group">
+                    <label className="form-label">Chain ID</label>
+                    <input type="text" className="form-input" placeholder="UUID de la cadena"
+                      value={pyForm.chain_id} onChange={e => updatePyForm('chain_id', e.target.value)} />
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label">Ambiente</label>
+                    <select className="form-select" value={pyForm.environment}
+                      onChange={e => updatePyForm('environment', e.target.value)}>
+                      <option value="production">Producción</option>
+                      <option value="sandbox">Sandbox (pruebas)</option>
+                    </select>
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label">Client ID</label>
+                    <input type="text" className="form-input" placeholder="Nombre del cliente / client_id"
+                      value={pyForm.client_id} onChange={e => updatePyForm('client_id', e.target.value)} />
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label">Client Secret</label>
+                    <input type="password" className="form-input"
+                      placeholder={pyConfigInfo?.tiene_client_secret ? 'Ya configurado — dejar vacío para no cambiarlo' : 'Secreto del cliente'}
+                      value={pyForm.client_secret} onChange={e => updatePyForm('client_secret', e.target.value)} />
+                  </div>
+                  <div className="form-group md:col-span-2">
+                    <label className="form-label">Webhook Secret</label>
+                    <input type="password" className="form-input"
+                      placeholder={pyConfigInfo?.tiene_webhook_secret ? 'Ya configurado — dejar vacío para no cambiarlo' : 'Secreto configurado en "Webhook de catálogo" del portal'}
+                      value={pyForm.webhook_secret} onChange={e => updatePyForm('webhook_secret', e.target.value)} />
+                    <p className="text-xs text-gray-400 mt-1">Debe coincidir exactamente con el que cargues en el portal de PedidosYa, en Configuración del webhook de catálogo.</p>
+                  </div>
+                </div>
+
+                <div className="border-t pt-4">
+                  <label className="flex items-start gap-3 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      className="w-4 h-4 mt-0.5 accent-green-600"
+                      checked={config?.pedidosya_mostrar_fotos_pos ?? true}
+                      onChange={e => updateConfig('pedidosya_mostrar_fotos_pos', e.target.checked)}
+                    />
+                    <span>
+                      <span className="font-medium text-gray-900 block">Mostrar fotos de PedidosYa en el Punto de Venta</span>
+                      <span className="text-sm text-gray-500">Si está activo, las cards de producto del POS muestran de fondo la foto traída del catálogo de PedidosYa (cuando el producto tiene una). Desactivalo si preferís que el POS se vea solo con los íconos de categoría. Se guarda solo, como el resto de la configuración.</span>
+                    </span>
+                  </label>
+                </div>
+
+                {pyConfigInfo?.empresa_id && (
+                  <div className="bg-gray-50 border border-gray-200 rounded-lg p-4 text-sm">
+                    <p className="font-medium text-gray-700 mb-1">URL del webhook para cargar en el portal de PedidosYa</p>
+                    <code className="block bg-white border border-gray-200 rounded px-3 py-2 text-xs text-gray-600 break-all select-all">
+                      {`${API}/pedidosya/webhook/${pyConfigInfo.empresa_id}`}
+                    </code>
+                  </div>
+                )}
+
+                <div className="border-t pt-4">
+                  <h4 className="font-medium text-gray-900 mb-1">Vendor ID por sucursal</h4>
+                  <p className="text-sm text-gray-500 mb-4">
+                    Cada sucursal que vendas por PedidosYa necesita su Vendor ID (lo ves en el portal, en "Identificador de la tienda").
+                  </p>
+                  {(pyConfigInfo?.sucursales || []).length === 0 ? (
+                    <p className="text-sm text-gray-500">No hay sucursales activas todavía.</p>
+                  ) : (
+                    <div className="space-y-3">
+                      {pyConfigInfo.sucursales.map(s => (
+                        <div key={s.id} className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4">
+                          <div className="sm:w-56 text-sm font-medium text-gray-700">{s.nombre}</div>
+                          <input
+                            type="text"
+                            className="form-input flex-1"
+                            placeholder="Vendor ID de PedidosYa para esta sucursal"
+                            value={(pyForm.vendors || []).find(v => v.branch_id === s.id)?.vendor_id || ''}
+                            onChange={e => updatePyVendorRow(s.id, e.target.value)}
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap gap-3 pt-2">
+                  <button onClick={onSavePyConfig} disabled={pySaving} className="btn btn-primary">
+                    {pySaving ? <><div className="spinner w-4 h-4" /> Guardando...</> : <><Save className="w-4 h-4" /> Guardar configuración</>}
+                  </button>
+                  {pyConfigInfo?.configurado && (
+                    <button onClick={onTestPyConnection} disabled={pyTesting} className="btn btn-secondary">
+                      {pyTesting ? <><div className="spinner w-4 h-4" /> Probando...</> : <><Wifi className="w-4 h-4" /> Probar conexión</>}
+                    </button>
+                  )}
+                </div>
+
+                {pyTestResult && (
+                  <div className={`rounded-lg p-4 text-sm flex items-start gap-2 ${pyTestResult.ok ? 'bg-green-50 border border-green-200 text-green-800' : 'bg-red-50 border border-red-200 text-red-800'}`}>
+                    {pyTestResult.ok ? <CheckCircle2 className="w-4 h-4 mt-0.5 flex-shrink-0" /> : <XCircle className="w-4 h-4 mt-0.5 flex-shrink-0" />}
+                    <span>{pyTestResult.mensaje}</span>
+                  </div>
+                )}
+              </div>
+            )
+          )}
+
         </div>
       </div>
+
+      {showSkuEnableModal && (
+        <div className={`modal-overlay${skuEnableModalClosing ? ' closing' : ''}`}>
+          <div className={`modal-content modal-content-bounce max-w-md${skuEnableModalClosing ? ' closing' : ''}`}>
+            <div className="modal-header">
+              <h3 className="modal-title">Activar SKU</h3>
+              <button onClick={onCancelSkuEnable} className="modal-close">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="form-group">
+              <label className="form-label">Prefijo de SKU</label>
+              <input
+                type="text"
+                maxLength={10}
+                className="form-input"
+                style={{ maxWidth: '200px' }}
+                value={skuEnableModalPrefix}
+                onChange={(e) => setSkuEnableModalPrefix(e.target.value.toUpperCase())}
+                autoFocus
+              />
+            </div>
+
+            {pendingSkuCount > 0 ? (
+              <div className="mb-4 bg-amber-50 border border-amber-200 rounded-lg p-3 text-sm text-amber-800">
+                Hay <strong>{pendingSkuCount}</strong> producto{pendingSkuCount !== 1 ? 's' : ''} sin SKU asignado.
+                ¿Querés generarles un SKU correlativo ahora (con el prefijo <strong>{(skuEnableModalPrefix || 'PLS')}</strong>), o solo activar la función para los productos nuevos?
+              </div>
+            ) : (
+              <p className="text-sm text-gray-500 mb-4">
+                A partir de ahora, cada producto nuevo se creará con un SKU correlativo con este prefijo.
+              </p>
+            )}
+
+            <div className="flex flex-col gap-2 mt-6">
+              {pendingSkuCount > 0 && (
+                <button
+                  type="button"
+                  onClick={onConfirmSkuEnableAndGenerate}
+                  disabled={skuEnableBusy}
+                  className="btn btn-primary w-full"
+                >
+                  {skuEnableBusy ? <div className="spinner w-4 h-4" /> : null}
+                  Activar y generar SKUs
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onConfirmSkuEnableOnly}
+                disabled={skuEnableBusy}
+                className={pendingSkuCount > 0 ? 'btn btn-secondary w-full' : 'btn btn-primary w-full'}
+              >
+                {pendingSkuCount > 0 ? 'Solo activar' : 'Activar'}
+              </button>
+              <button
+                type="button"
+                onClick={onCancelSkuEnable}
+                disabled={skuEnableBusy}
+                className="btn w-full text-gray-500 hover:bg-gray-100"
+              >
+                Cancelar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showPySaveModal && (
+        <div className={`modal-overlay${pySaveModalClosing ? ' closing' : ''}`}>
+          <div className={`modal-content modal-content-bounce max-w-md${pySaveModalClosing ? ' closing' : ''}`}>
+            <div className="modal-header">
+              <h3 className="modal-title">Guardar configuración de PedidosYa</h3>
+              <button onClick={onCancelPySave} className="modal-close">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <p className="text-sm text-gray-500 mb-4">
+              Vas a actualizar la configuración de conexión con PedidosYa (Chain ID, credenciales y Vendor ID por sucursal). Esto puede afectar la sincronización del catálogo. ¿Confirmás los cambios?
+            </p>
+
+            <div className="flex flex-col gap-2 mt-6">
+              <button
+                type="button"
+                onClick={onConfirmPySave}
+                disabled={pySaving}
+                className="btn btn-primary w-full"
+              >
+                {pySaving ? <div className="spinner w-4 h-4" /> : null}
+                Confirmar y guardar
+              </button>
+              <button
+                type="button"
+                onClick={onCancelPySave}
+                disabled={pySaving}
+                className="btn w-full text-gray-500 hover:bg-gray-100"
+              >
+                Cancelar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* CSS for switch */}
       <style jsx>{`

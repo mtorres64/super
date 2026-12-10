@@ -2,16 +2,21 @@ import React from 'react';
 import { X, Printer, FileText } from 'lucide-react';
 import { printRemitoA4 } from '../../utils/printA4';
 
-const generateRemitoHTML = (compra, sucursal, formatDate, formatMoney, config = {}) => {
+const generateRemitoHTML = (compra, sucursal, formatDate, formatMoney, config = {}, productsById = new Map()) => {
   const items = compra.items.filter(it => it.descripcion);
-  const itemsHTML = items.map(item => `
+  const itemsHTML = items.map(item => {
+    const meta = productsById.get(item.product_id);
+    return `
     <tr>
       <td>${item.descripcion}</td>
+      <td>${meta?.sku || '-'}</td>
+      <td>${meta?.codigo_barras || '-'}</td>
       <td class="right">${Number(item.cantidad).toLocaleString('es-AR')}</td>
       <td class="right">$ ${formatMoney(item.precio_unitario)}</td>
       <td class="right">$ ${formatMoney(item.subtotal)}</td>
     </tr>
-  `).join('');
+  `;
+  }).join('');
 
   const impuestosRow = compra.impuestos > 0 ? `
     <div class="totals-row">
@@ -98,9 +103,11 @@ const generateRemitoHTML = (compra, sucursal, formatDate, formatMoney, config = 
     <thead>
       <tr>
         <th>Descripción</th>
-        <th class="right" style="width:100px">Cantidad</th>
-        <th class="right" style="width:140px">Costo Unit.</th>
-        <th class="right" style="width:140px">Subtotal</th>
+        <th style="width:110px">SKU</th>
+        <th style="width:130px">Código de Barras</th>
+        <th class="right" style="width:90px">Cantidad</th>
+        <th class="right" style="width:120px">Costo Unit.</th>
+        <th class="right" style="width:120px">Subtotal</th>
       </tr>
     </thead>
     <tbody>
@@ -139,21 +146,22 @@ const generateRemitoHTML = (compra, sucursal, formatDate, formatMoney, config = 
 </html>`;
 };
 
-const RemitoModal = ({ compra, branches, closing, onClose, formatDate, formatMoney, config = {} }) => {
+const RemitoModal = ({ compra, branches, closing, onClose, formatDate, formatMoney, config = {}, products = [] }) => {
   if (!compra) return null;
 
   const sucursal = branches?.find(b => b.id === compra.sucursal_id);
   const items = compra.items.filter(it => it.descripcion);
+  const productsById = new Map(products.map(p => [p.product_id, p]));
 
   const handlePrint = () => {
-    printRemitoA4(compra, { config, sucursal, formatDate, formatMoney });
+    printRemitoA4(compra, { config, sucursal, formatDate, formatMoney, products });
   };
 
   return (
     <div className={`modal-overlay${closing ? ' closing' : ''}`} onClick={onClose}>
       <div
-        className={`modal-content${closing ? ' closing' : ''}`}
-        style={{ maxWidth: '700px', width: '95vw' }}
+        className={`modal-content modal-content-bounce${closing ? ' closing' : ''}`}
+        style={{ maxWidth: '900px', width: '95vw' }}
         onClick={e => e.stopPropagation()}
       >
         <div className="modal-header">
@@ -196,20 +204,27 @@ const RemitoModal = ({ compra, branches, closing, onClose, formatDate, formatMon
               <thead>
                 <tr style={{ background: '#f5f5f5' }}>
                   <th className="text-left px-2 py-2 text-xs font-semibold text-gray-600 border-b border-gray-300">Descripción</th>
+                  <th className="text-left px-2 py-2 text-xs font-semibold text-gray-600 border-b border-gray-300" style={{ width: '90px' }}>SKU</th>
+                  <th className="text-left px-2 py-2 text-xs font-semibold text-gray-600 border-b border-gray-300" style={{ width: '110px' }}>Código de Barras</th>
                   <th className="text-right px-2 py-2 text-xs font-semibold text-gray-600 border-b border-gray-300" style={{ width: '90px' }}>Cantidad</th>
                   <th className="text-right px-2 py-2 text-xs font-semibold text-gray-600 border-b border-gray-300" style={{ width: '120px' }}>Costo Unit.</th>
                   <th className="text-right px-2 py-2 text-xs font-semibold text-gray-600 border-b border-gray-300" style={{ width: '120px' }}>Subtotal</th>
                 </tr>
               </thead>
               <tbody>
-                {items.map((item, idx) => (
-                  <tr key={idx} style={{ borderBottom: '1px solid #eee' }}>
-                    <td className="px-2 py-2 text-gray-800">{item.descripcion}</td>
-                    <td className="px-2 py-2 text-right text-gray-700">{Number(item.cantidad).toLocaleString('es-AR')}</td>
-                    <td className="px-2 py-2 text-right text-gray-700">$ {formatMoney(item.precio_unitario)}</td>
-                    <td className="px-2 py-2 text-right text-gray-700">$ {formatMoney(item.subtotal)}</td>
-                  </tr>
-                ))}
+                {items.map((item, idx) => {
+                  const meta = productsById.get(item.product_id);
+                  return (
+                    <tr key={idx} style={{ borderBottom: '1px solid #eee' }}>
+                      <td className="px-2 py-2 text-gray-800">{item.descripcion}</td>
+                      <td className="px-2 py-2 text-gray-600">{meta?.sku || '-'}</td>
+                      <td className="px-2 py-2 text-gray-600">{meta?.codigo_barras || '-'}</td>
+                      <td className="px-2 py-2 text-right text-gray-700">{Number(item.cantidad).toLocaleString('es-AR')}</td>
+                      <td className="px-2 py-2 text-right text-gray-700">$ {formatMoney(item.precio_unitario)}</td>
+                      <td className="px-2 py-2 text-right text-gray-700">$ {formatMoney(item.subtotal)}</td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
 

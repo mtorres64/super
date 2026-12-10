@@ -119,6 +119,7 @@ const DashboardView = ({
   showStats,
   showLowStockAlert,
   formatAmount,
+  pedidosyaEnabled,
 }) => {
   if (loading) {
     return (
@@ -170,6 +171,17 @@ const DashboardView = ({
                     <span className="font-medium">${formatAmount(s.total)}</span>
                   </div>
                 ))}
+              </div>
+            )}
+            {pedidosyaEnabled && stats.ventas_hoy.pedidosya_cantidad > 0 && (
+              <div className="mt-2 pt-2 border-t border-gray-100 flex justify-between items-center text-xs">
+                <span className="flex items-center gap-1" style={{ color: '#F70050' }}>
+                  <img src="/pedidosya-icon.png" alt="PedidosYa" className="w-3.5 h-3.5" />
+                  PedidosYa
+                </span>
+                <span className="font-medium" style={{ color: '#F70050' }}>
+                  ${formatAmount(stats.ventas_hoy.pedidosya_total)}
+                </span>
               </div>
             )}
           </div>
@@ -265,8 +277,12 @@ const DashboardView = ({
                 style={{ background: 'color-mix(in srgb, var(--primary) 3%, white)' }}
               >
                 <div className="flex items-center">
-                  <div className={`${action.color} p-3 rounded-lg text-white group-hover:scale-110 transition-transform`}>
-                    {IconComponent && <IconComponent className="w-6 h-6" />}
+                  <div className={`${action.icon === 'PedidosYa' ? 'bg-white' : action.color} p-3 rounded-lg text-white group-hover:scale-110 transition-transform`}>
+                    {action.icon === 'PedidosYa' ? (
+                      <img src="/pedidosya-icon.png" alt="PedidosYa" className="w-7 h-7" />
+                    ) : (
+                      IconComponent && <IconComponent className="w-6 h-6" />
+                    )}
                   </div>
                   <div className="ml-4">
                     <h3 className={`text-lg font-medium text-gray-900 transition-colors ${action.hoverText || ''}`}>

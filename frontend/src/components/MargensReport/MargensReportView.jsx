@@ -52,6 +52,8 @@ const MargensReportView = ({
   setCustomDateTo,
   onResetFilters,
   detailModal,
+  detailModalClosing,
+  onCloseDetailModal,
   setDetailModal,
   expandedSection,
   setExpandedSection,
@@ -407,9 +409,9 @@ const MargensReportView = ({
 
       {/* Modal de detalle */}
       {detailModal && (
-        <div className="modal-overlay" onClick={() => setDetailModal(null)}>
+        <div className={`modal-overlay${detailModalClosing ? ' closing' : ''}`} onClick={onCloseDetailModal}>
           <div
-            className="modal-content"
+            className={`modal-content modal-content-bounce${detailModalClosing ? ' closing' : ''}`}
             style={{ maxWidth: '680px', width: '95vw' }}
             onClick={e => e.stopPropagation()}
           >
@@ -421,7 +423,7 @@ const MargensReportView = ({
                 {detailModal.type === 'por_sucursal' && `Detalle — ${detailModal.row.branch_nombre}`}
                 {detailModal.type === 'por_venta' && `Detalle — ${detailModal.row.numero_factura}`}
               </h2>
-              <button onClick={() => setDetailModal(null)} className="modal-close">
+              <button onClick={onCloseDetailModal} className="modal-close">
                 <X className="w-5 h-5" />
               </button>
             </div>

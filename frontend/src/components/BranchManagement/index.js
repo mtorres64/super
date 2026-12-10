@@ -6,11 +6,20 @@ import { useSortableData } from '../../hooks/useSortableData';
 import useModalClose from '../../useModalClose';
 import { toast } from 'sonner';
 import BranchManagementView from './BranchManagementView';
+import DistribuirPedidosYaModal from '../Compras/DistribuirPedidosYaModal';
+import usePedidosyaPriceSync from '../../hooks/usePedidosyaPriceSync';
 
 const BranchManagement = () => {
   const location = useLocation();
   const { modulosActivos } = useContext(AuthContext);
   const tieneMultiSucursal = modulosActivos.includes('multi_sucursal');
+  const pedidosyaEnabled = modulosActivos.length === 0 || modulosActivos.includes('pedidosya');
+  const [pedidosyaVendorBranchIds, setPedidosyaVendorBranchIds] = useState(new Set());
+  const {
+    pedidosyaModal, pedidosyaApplying, pedidosyaModalClosing,
+    checkPedidosyaSugerencias, closePedidosyaModalAnim,
+    handlePedidosyaItemChange, handlePedidosyaItemToggle, handlePedidosyaToggleAll, handlePedidosyaSubmit,
+  } = usePedidosyaPriceSync();
   const [branches, setBranches] = useState([]);
   const [users, setUsers] = useState([]);
   const [categories, setCategories] = useState([]);
@@ -93,6 +102,20 @@ const BranchManagement = () => {
       .catch(() => {})
       .finally(() => setConfigLoaded(true));
   }, []);
+
+  // La foto de PedidosYa es por producto (no por sucursal), pero solo tiene sentido mostrarla en una
+  // sucursal que de verdad venda por ese canal: sin Vendor ID configurado acá no hay tienda PedidosYa.
+  useEffect(() => {
+    if (!pedidosyaEnabled) return;
+    axios.get(`${API}/pedidosya/config`)
+      .then(res => {
+        const ids = (res.data.vendors || [])
+          .filter(v => v.vendor_id && v.vendor_id.trim())
+          .map(v => v.branch_id);
+        setPedidosyaVendorBranchIds(new Set(ids));
+      })
+      .catch(() => {});
+  }, [pedidosyaEnabled]);
 
   // Cuando no hay multi_sucursal, auto-seleccionar la primera sucursal disponible
   // (useEffect reactivo para manejar el caso de módulos que llegan después de las sucursales)
@@ -288,6 +311,7 @@ const BranchManagement = () => {
   const [bulkStockMinModalClosing, closeBulkStockMinModal] = useModalClose(() => setShowBulkStockMinModal(false));
   const [bulkStockModalClosing, closeBulkStockModal] = useModalClose(() => setShowBulkStockModal(false));
   const [branchBulkEditModalClosing, closeBranchBulkEditModal] = useModalClose(() => { setShowBranchBulkEditModal(false); setBranchBulkEditItems([]); });
+  const [branchImportModalClosing, closeBranchImportModal] = useModalClose(() => setShowBranchImportModal(false));
 
   const [savingBranch, setSavingBranch] = useState(false);
 
@@ -584,6 +608,9 @@ const BranchManagement = () => {
         costo: costo.toString(),
         margen: margen.toString(),
         precio: precio.toString(),
+        precio_original: precio,
+        costo_original: costo,
+        activo_pedidosya: p.activo_pedidosya,
         stock: (p.stock_sucursal ?? p.stock_global ?? 0).toString(),
       };
     }));
@@ -640,10 +667,23 @@ const BranchManagement = () => {
     const fail = results.filter(r => r.status === 'rejected').length;
     if (ok > 0) toast.success(`${ok} producto${ok !== 1 ? 's' : ''} actualizado${ok !== 1 ? 's' : ''}`);
     if (fail > 0) toast.error(`${fail} producto${fail !== 1 ? 's' : ''} con error`);
+    await reloadBranchProducts();
+    const pedidosyaItems = branchBulkEditItems
+      .filter(item => item.activo_pedidosya && parseFloat(item.precio) > 0)
+      .map(item => ({
+        product_id: item.product_id,
+        activo_pedidosya: item.activo_pedidosya,
+        precio_sucursal: item.precio_original,
+        nuevo_precio: parseFloat(item.precio),
+        costo_anterior: item.costo_original,
+        costo_unitario: parseFloat(item.costo) || item.costo_original,
+      }));
+    if (pedidosyaItems.length > 0) {
+      await checkPedidosyaSugerencias(selectedBranch.id, pedidosyaItems);
+    }
     setBranchBulkEditSaving(false);
     closeBranchBulkEditModal();
     handleClearSelection();
-    await reloadBranchProducts();
   };
 
   const saveProductChanges = async () => {
@@ -651,6 +691,7 @@ const BranchManagement = () => {
     if (entries.length === 0) return;
     setSavingChanges(true);
     const auditHeaders = { 'X-Pantalla': 'sucursales', 'X-Accion': 'edicion_en_linea', 'X-Lote-Id': crypto.randomUUID() };
+    const pedidosyaItems = [];
     const results = await Promise.allSettled(
       entries.map(async ([productId, changes]) => {
         const product = branchProductsCache[productId];
@@ -670,6 +711,16 @@ const BranchManagement = () => {
             ...costoPayload,
           }, { headers: auditHeaders });
         }
+        if (changes.precio != null) {
+          pedidosyaItems.push({
+            product_id: productId,
+            activo_pedidosya: product.activo_pedidosya,
+            precio_sucursal: product.precio_sucursal ?? product.precio_global,
+            nuevo_precio: changes.precio,
+            costo_anterior: product.costo_sucursal ?? null,
+            costo_unitario: costo_calculado ?? product.costo_sucursal ?? null,
+          });
+        }
       })
     );
     const successCount = results.filter(r => r.status === 'fulfilled').length;
@@ -678,6 +729,9 @@ const BranchManagement = () => {
     if (errorCount > 0) toast.error(`${errorCount} producto(s) con error`);
     setPendingChanges({});
     await reloadBranchProducts();
+    if (pedidosyaItems.length > 0) {
+      await checkPedidosyaSugerencias(selectedBranch.id, pedidosyaItems);
+    }
     setSavingChanges(false);
   };
 
@@ -692,6 +746,11 @@ const BranchManagement = () => {
     } catch (error) {
       toast.error('Error al cambiar estado del producto');
     }
+  };
+
+  const formatMoney = (val) => {
+    if (val === null || val === undefined) return '—';
+    return Number(val).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   };
 
   const handleExportBranch = async (format) => {
@@ -897,10 +956,13 @@ const BranchManagement = () => {
   };
 
   return (
+    <>
     <BranchManagementView
       loading={loading}
+      config={config}
       branches={branches}
       selectedBranch={selectedBranch}
+      pedidosyaEnabled={pedidosyaEnabled && !!selectedBranch && pedidosyaVendorBranchIds.has(selectedBranch.id)}
       branchProducts={branchProducts}
       loadingProducts={loadingProducts}
       searchTerm={searchTerm}
@@ -1016,6 +1078,8 @@ const BranchManagement = () => {
       limiteAlcanzado={branches.length >= 3}
       showBranchImportModal={showBranchImportModal}
       onSetShowBranchImportModal={setShowBranchImportModal}
+      branchImportModalClosing={branchImportModalClosing}
+      onCloseBranchImportModal={closeBranchImportModal}
       branchImportFile={branchImportFile}
       onSetBranchImportFile={setBranchImportFile}
       branchImportLoading={branchImportLoading}
@@ -1031,6 +1095,21 @@ const BranchManagement = () => {
       listaCompleta={listaCompleta}
       onSetListaCompleta={setListaCompleta}
     />
+    {pedidosyaModal && (
+      <DistribuirPedidosYaModal
+        categories={categories}
+        items={pedidosyaModal.items}
+        loading={pedidosyaApplying}
+        closing={pedidosyaModalClosing}
+        onClose={closePedidosyaModalAnim}
+        onItemChange={handlePedidosyaItemChange}
+        onItemToggle={handlePedidosyaItemToggle}
+        onToggleAll={handlePedidosyaToggleAll}
+        onSubmit={handlePedidosyaSubmit}
+        formatMoney={formatMoney}
+      />
+    )}
+    </>
   );
 };
 

@@ -12,7 +12,8 @@ const normalize = (str) =>
 
 const ProductManagement = () => {
   const navigate = useNavigate();
-  const { user, activeBranch } = useContext(AuthContext);
+  const { user, activeBranch, modulosActivos } = useContext(AuthContext);
+  const pedidosyaEnabled = modulosActivos.length === 0 || modulosActivos.includes('pedidosya');
   const [products, setProducts] = useState([]);
   const [total, setTotal] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
@@ -57,6 +58,7 @@ const ProductManagement = () => {
   const [formData, setFormData] = useState({
     nombre: '',
     codigo_barras: '',
+    sku: '',
     tipo: 'codigo_barras',
     kind: 'normal',
     precio: '',
@@ -214,6 +216,7 @@ const ProductManagement = () => {
       setFormData({
         nombre: product.nombre,
         codigo_barras: product.codigo_barras || '',
+        sku: product.sku || '',
         tipo: product.tipo,
         kind: product.kind || 'normal',
         precio: product.precio.toString(),
@@ -660,6 +663,7 @@ const ProductManagement = () => {
     <ProductManagementView
       user={user}
       activeBranch={activeBranch}
+      pedidosyaEnabled={pedidosyaEnabled}
       navigate={navigate}
       products={comboProducts}
       total={total}

@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import {
   Plus, Edit, Trash2, Package, Save, X,
   Download, Upload, FileText, Tag, Layers, Minus, CircleDot, SlidersHorizontal, ChevronDown, MoreVertical,
-  ArrowLeftRight, Printer, CheckCircle2, XCircle,
+  ArrowLeftRight, Printer, CheckCircle2, XCircle, Search,
 } from 'lucide-react';
 import Pagination from '../Pagination';
 import SortIcon from '../ui/SortIcon';
@@ -40,9 +40,43 @@ const ESTADO_OPTIONS = [
   { value: 'false', label: 'Inactivos', icon: XCircle },
 ];
 
+// Foto traída del catálogo de PedidosYa (se guarda en el producto la primera vez que se ve, y se
+// refresca sola cada vez que cambia allá); si no hay foto o el módulo no está activo, cae al ícono
+// de categoría de siempre.
+function ProductAvatar({ imageUrl, CatIcon, showPedidosyaBadge }) {
+  const [errored, setErrored] = useState(false);
+
+  if (imageUrl && !errored) {
+    return (
+      <div className="relative w-9 h-9 flex-shrink-0">
+        <img
+          src={imageUrl}
+          alt=""
+          className="w-9 h-9 rounded-full object-cover bg-gray-100"
+          onError={() => setErrored(true)}
+        />
+        {showPedidosyaBadge && (
+          <img
+            src="/pedidosya-icon.png"
+            alt="PedidosYa"
+            title="Foto de PedidosYa"
+            className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full ring-2 ring-white bg-white"
+          />
+        )}
+      </div>
+    );
+  }
+  return (
+    <div className="w-9 h-9 rounded-full bg-gray-100 flex-shrink-0 flex items-center justify-center">
+      <CatIcon className="w-4 h-4 text-gray-500" />
+    </div>
+  );
+}
+
 const ProductManagementView = ({
   user,
   activeBranch,
+  pedidosyaEnabled,
   navigate,
   products,
   total,
@@ -505,6 +539,7 @@ const ProductManagementView = ({
                     nombre: p.nombre,
                     categoria_nombre: categories.find(c => c.id === p.categoria_id)?.nombre,
                     codigo_barras: p.codigo_barras,
+                    sku: p.sku,
                     precio: p.precio,
                   }))
                 )}
@@ -596,9 +631,11 @@ const ProductManagementView = ({
                       const cat = categories.find(c => c.id === product.categoria_id);
                       const CatIcon = getCategoryIcon(cat?.nombre, cat?.icono);
                       return (
-                        <div className="w-9 h-9 rounded-full bg-gray-100 flex-shrink-0 flex items-center justify-center">
-                          <CatIcon className="w-4 h-4 text-gray-500" />
-                        </div>
+                        <ProductAvatar
+                          imageUrl={pedidosyaEnabled ? product.imagen_pedidosya : null}
+                          CatIcon={CatIcon}
+                          showPedidosyaBadge={pedidosyaEnabled}
+                        />
                       );
                     })()}
                     <div className="min-w-0">
@@ -611,10 +648,17 @@ const ProductManagementView = ({
                   <ChevronDown className={`md:hidden w-4 h-4 text-gray-400 flex-shrink-0 transition-transform duration-200 ${expandedRows.has(product.id) ? 'rotate-180' : ''}`} />
                 </td>
                 <td className="text-center" data-label="Código">
-                  {product.codigo_barras ? (
-                    <CopyableText value={product.codigo_barras} label="Copiar código" className="text-sm text-blue-600 justify-center" />
-                  ) : (
-                    <span className="text-sm text-blue-600">N/A</span>
+                  <div>
+                    {product.codigo_barras ? (
+                      <CopyableText value={product.codigo_barras} label="Copiar código" className="text-sm text-blue-600 justify-center" />
+                    ) : (
+                      <span className="text-sm text-blue-600">N/A</span>
+                    )}
+                  </div>
+                  {(config?.sku_enabled ?? true) && product.sku && (
+                    <div>
+                      <CopyableText value={product.sku} label="Copiar SKU" className="text-xs text-gray-400 justify-center" iconClassName="w-3 h-3" />
+                    </div>
                   )}
                 </td>
                 <td className="text-center" data-label="Categoría">
@@ -699,6 +743,7 @@ const ProductManagementView = ({
                   nombre: product.nombre,
                   categoria_nombre: categories.find(c => c.id === product.categoria_id)?.nombre,
                   codigo_barras: product.codigo_barras,
+                  sku: product.sku,
                   precio: product.precio,
                 }])}>
                   <Printer className="w-4 h-4 mr-2" /> Imprimir etiqueta
@@ -756,8 +801,8 @@ const ProductManagementView = ({
                   <FieldError error={productV.errors.nombre} />
                 </div>
 
-                {/* Row 2: Clase | Modo precio | Código */}
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                {/* Row 2: Clase | Modo precio | Código | SKU */}
+                <div className={`grid grid-cols-1 gap-3 ${(config?.sku_enabled ?? true) ? 'sm:grid-cols-2 lg:grid-cols-4' : 'sm:grid-cols-3'}`}>
                   <div className="form-group">
                     <label className="form-label">Clase *</label>
                     <select
@@ -791,6 +836,17 @@ const ProductManagementView = ({
                       onChange={(e) => setFormData({...formData, codigo_barras: e.target.value})}
                     />
                   </div>
+                  {(config?.sku_enabled ?? true) && (
+                    <div className="form-group">
+                      <label className="form-label">SKU</label>
+                      <input
+                        type="text"
+                        className="form-input text-gray-500"
+                        value={formData.sku}
+                        onChange={(e) => setFormData({...formData, sku: e.target.value})}
+                      />
+                    </div>
+                  )}
                 </div>
 
                 {/* Row 3: Categoría | Control de stock */}
@@ -1402,7 +1458,7 @@ const ProductManagementView = ({
       {/* Bulk Delete Confirmation Modal */}
       {showBulkDeleteModal && (
         <div className={`modal-overlay${bulkDeleteModalClosing ? ' closing' : ''}`}>
-          <div className={`modal-content max-w-md${bulkDeleteModalClosing ? ' closing' : ''}`}>
+          <div className={`modal-content modal-content-bounce max-w-md${bulkDeleteModalClosing ? ' closing' : ''}`}>
             <div className="modal-header">
               <h3 className="modal-title flex items-center gap-2">
                 <Trash2 className="w-5 h-5 text-red-600" />
@@ -1475,7 +1531,7 @@ const ProductManagementView = ({
       )}
 
       {labelProductos && (
-        <LabelPrintModal productos={labelProductos} onClose={onCloseLabelPrint} />
+        <LabelPrintModal productos={labelProductos} onClose={onCloseLabelPrint} skuEnabled={config?.sku_enabled ?? true} />
       )}
     </div>
   );

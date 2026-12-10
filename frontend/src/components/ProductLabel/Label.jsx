@@ -4,8 +4,10 @@ import { getLabelSize } from './labelSizes';
 
 const formatPrecio = (precio) => `$${Number(precio || 0).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
-const Label = ({ producto, sizeId, mostrarPrecio, mostrarCodigoBarras, nombreFontSize, precioFontSize, mostrarLineasCorte, precioColor }) => {
+const Label = ({ producto, sizeId, mostrarPrecio, mostrarCodigoBarras, codigoBarrasFuente = 'producto', mostrarSku, nombreFontSize, precioFontSize, mostrarLineasCorte, precioColor }) => {
   const size = getLabelSize(sizeId);
+  const barcodeValue = codigoBarrasFuente === 'sku' ? producto.sku : producto.codigo_barras;
+  const skuYaMostradoEnBarras = mostrarCodigoBarras && codigoBarrasFuente === 'sku' && barcodeValue;
 
   return (
     <div
@@ -40,8 +42,13 @@ const Label = ({ producto, sizeId, mostrarPrecio, mostrarCodigoBarras, nombreFon
           {formatPrecio(producto.precio)}
         </div>
       )}
-      {mostrarCodigoBarras && producto.codigo_barras && (
-        <Barcode value={producto.codigo_barras} height={size.barcodeHeight} fontSize={size.codigoFontSize} />
+      {mostrarCodigoBarras && barcodeValue && (
+        <Barcode value={barcodeValue} height={size.barcodeHeight} fontSize={size.codigoFontSize} />
+      )}
+      {mostrarSku && producto.sku && !skuYaMostradoEnBarras && (
+        <div className="product-label-sku" style={{ fontSize: size.codigoFontSize }}>
+          {producto.sku}
+        </div>
       )}
     </div>
   );

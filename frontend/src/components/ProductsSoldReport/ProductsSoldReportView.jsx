@@ -145,7 +145,7 @@ const ProductsSoldReportView = ({
             icon={Tag}
             value={categoriaFilter}
             onChange={setCategoriaFilter}
-            minWidth="12rem"
+            minWidth="16rem"
             options={[
               { value: 'all', label: 'Todas las categorías', isDefault: true, triggerLabel: 'Categoría', icon: Tag },
               ...categorias.map(c => ({ value: c.id, label: c.nombre, icon: Tag })),

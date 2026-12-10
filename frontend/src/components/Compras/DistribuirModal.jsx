@@ -1,15 +1,49 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { X, GitBranch, AlertTriangle, CheckCircle2 } from 'lucide-react';
 import { useFormValidation } from '../../hooks/useFormValidation';
 import FieldError from '../ui/FieldError';
+import { getCategoryIcon } from '../../utils/categoryIcons';
 
 const DISTRIBUIR_RULES = {
   sucursal_id: { required: true, message: 'Seleccioná una sucursal' },
 };
 
+// Foto del producto (traída del catálogo de PedidosYa) o, si no hay, el ícono de su categoría.
+// El badge de PedidosYa va a color si el producto está publicado en esa sucursal, y en gris si no.
+function ProductAvatar({ imageUrl, CatIcon, pedidosyaActivo }) {
+  const [errored, setErrored] = useState(false);
+
+  if (imageUrl && !errored) {
+    return (
+      <div className="relative w-8 h-8 flex-shrink-0">
+        <img
+          src={imageUrl}
+          alt=""
+          className="w-8 h-8 rounded-full object-cover bg-gray-100"
+          onError={() => setErrored(true)}
+        />
+        {pedidosyaActivo !== undefined && (
+          <img
+            src="/pedidosya-icon.png"
+            alt="PedidosYa"
+            title={pedidosyaActivo ? 'Publicado en PedidosYa' : 'No publicado en PedidosYa'}
+            className={`absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full ring-2 ring-white bg-white${pedidosyaActivo ? '' : ' grayscale opacity-60'}`}
+          />
+        )}
+      </div>
+    );
+  }
+  return (
+    <div className="w-8 h-8 rounded-full bg-gray-100 flex-shrink-0 flex items-center justify-center">
+      <CatIcon className="w-4 h-4 text-gray-500" />
+    </div>
+  );
+}
+
 const DistribuirModal = ({
   compra,
   branches,
+  categories,
   form,
   onSucursalChange,
   onOpcionChange,
@@ -20,6 +54,7 @@ const DistribuirModal = ({
   closing,
   formatMoney,
   readOnly = false, // solo consulta: no permite modificar ni aplicar
+  pedidosyaEnabled = true,
 }) => {
   const itemsSinProducto = compra.items.filter(it => !it.product_id);
   const distribuirV = useFormValidation(DISTRIBUIR_RULES);
@@ -27,7 +62,7 @@ const DistribuirModal = ({
   return (
     <div className={`modal-overlay${closing ? ' closing' : ''}`} onClick={onClose}>
       <div
-        className={`modal-content${closing ? ' closing' : ''}`}
+        className={`modal-content modal-content-bounce${closing ? ' closing' : ''}`}
         style={{ maxWidth: '1400px', width: '98vw', height: '98vh', maxHeight: '98vh', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}
         onClick={e => e.stopPropagation()}
       >
@@ -108,9 +143,30 @@ const DistribuirModal = ({
                 </tr>
               </thead>
               <tbody>
-                {form.items.map((item, i) => (
+                {form.items.map((item, i) => {
+                  const cat = categories?.find(c => c.id === item.categoria_id);
+                  const CatIcon = getCategoryIcon(cat?.nombre, cat?.icono);
+                  return (
                   <tr key={item.product_id} className={`border-b border-gray-100 ${i % 2 === 0 ? '' : 'bg-gray-50/40'}`}>
-                    <td className="px-3 py-2 font-medium text-gray-800">{item.nombre}</td>
+                    <td className="px-3 py-2 font-medium text-gray-800">
+                      <div className="flex items-center gap-2">
+                        <ProductAvatar
+                          imageUrl={pedidosyaEnabled ? item.imagen_pedidosya : null}
+                          CatIcon={CatIcon}
+                          pedidosyaActivo={pedidosyaEnabled ? item.activo_pedidosya : undefined}
+                        />
+                        <div className="min-w-0">
+                          <div>{item.nombre}</div>
+                          {(item.codigo_barras || item.sku) && (
+                            <div className="text-xs font-normal text-gray-400 truncate">
+                              {item.codigo_barras && <span>{item.codigo_barras}</span>}
+                              {item.codigo_barras && item.sku && <span> · </span>}
+                              {item.sku && <span>SKU: {item.sku}</span>}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    </td>
                     <td className="px-3 py-2 text-center text-gray-600">{item.cantidad_original}</td>
                     <td className="px-3 py-2 text-center">
                       {item.saldo > 0 ? (
@@ -192,7 +248,8 @@ const DistribuirModal = ({
                       </>
                     )}
                   </tr>
-                ))}
+                  );
+                })}
                 {itemsSinProducto.length > 0 && (
                   <tr className="bg-gray-50/60">
                     <td colSpan={99} className="px-3 py-1.5 text-xs text-gray-400 italic">

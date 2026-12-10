@@ -52,7 +52,7 @@ const POS = () => {
   const [configLoaded, setConfigLoaded] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [barcode, setBarcode] = useState('');
-  const [tabs, setTabs] = useState([{ id: 1, cart: [], paymentMethod: 'efectivo', pagoSplit: false, pagos: defaultPagos, colorIndex: 0, customer: null, invoiceConfig: { ...defaultInvoiceConfig }, modifyingSaleId: null, modifyingInvoiceNum: null }]);
+  const [tabs, setTabs] = useState([{ id: 1, cart: [], paymentMethod: 'efectivo', pagoSplit: false, pagos: defaultPagos, colorIndex: 0, customer: null, invoiceConfig: { ...defaultInvoiceConfig }, modifyingSaleId: null, modifyingInvoiceNum: null, ventaPedidosya: false }]);
   const [showInvoicePanel, setShowInvoicePanel] = useState(false);
   const [activeTabId, setActiveTabId] = useState(1);
   const [nextTabId, setNextTabId] = useState(2);
@@ -93,6 +93,7 @@ const POS = () => {
   const { user, activeBranch, modulosActivos } = useContext(AuthContext);
   const tieneFacturacion = modulosActivos.includes('facturacion');
   const tieneClientes = modulosActivos.includes('clientes');
+  const pedidosyaEnabled = modulosActivos.length === 0 || modulosActivos.includes('pedidosya');
 
   const closePresupuesto = () => {
     setPresupuestoClosing(true);
@@ -146,12 +147,15 @@ const POS = () => {
   const pagoSplit = activeTab.pagoSplit || false;
   const pagos = Array.isArray(activeTab.pagos) ? activeTab.pagos : defaultPagos;
   const selectedCustomer = activeTab.customer || null;
+  const ventaPedidosya = activeTab.ventaPedidosya || false;
   const setCart = (newCart) =>
     setTabs(prev => prev.map(t => t.id === activeTabId ? { ...t, cart: newCart } : t));
   const setPaymentMethod = (pm) =>
     setTabs(prev => prev.map(t => t.id === activeTabId ? { ...t, paymentMethod: pm } : t));
   const setPagoSplit = (v) =>
     setTabs(prev => prev.map(t => t.id === activeTabId ? { ...t, pagoSplit: v } : t));
+  const setVentaPedidosya = (v) =>
+    setTabs(prev => prev.map(t => t.id === activeTabId ? { ...t, ventaPedidosya: v } : t));
   const setPagos = (p) =>
     setTabs(prev => prev.map(t => t.id === activeTabId ? { ...t, pagos: p } : t));
   const setSelectedCustomer = (c) =>
@@ -176,6 +180,7 @@ const POS = () => {
       setCart([]);
       setSelectedCustomer(null);
       setInvoiceConfig({ ...defaultInvoiceConfig });
+      setVentaPedidosya(false);
     }
   };
 
@@ -633,17 +638,21 @@ const POS = () => {
     return _addToCart(product, quantity);
   };
 
+  const [weightModalClosing, closeWeightModal] = useModalClose(() => {
+    setWeightModalProduct(null);
+    focusSearch();
+  });
+
   const confirmWeightModal = (weight) => {
     if (weightModalProduct && weight > 0) {
       const added = _addToCart(weightModalProduct, weight);
       if (added) playSuccessSound();
     }
-    setWeightModalProduct(null);
+    closeWeightModal();
   };
 
   const cancelWeightModal = () => {
-    setWeightModalProduct(null);
-    focusSearch();
+    closeWeightModal();
   };
 
   const updateQuantity = (productId, newQuantity) => {
@@ -808,6 +817,7 @@ const POS = () => {
         ...(impuestosExtraTotal > 0 && { impuestos_extra_total: impuestosExtraTotal }),
         ...(invoiceConfig.condicion_iva_receptor !== 'consumidor_final' && { condicion_iva_receptor: invoiceConfig.condicion_iva_receptor }),
         ...(invoiceConfig.observaciones && { observaciones_comprobante: invoiceConfig.observaciones }),
+        ...(pedidosyaEnabled && { vendido_pedidosya: ventaPedidosya }),
       };
 
       const isModifying = !!activeTab.modifyingSaleId;
@@ -831,6 +841,7 @@ const POS = () => {
         setInvoiceConfig({ ...defaultInvoiceConfig });
         setModifyingSale(null, null);
         setPaymentMethod('efectivo');
+        setVentaPedidosya(false);
       }
       if (config?.print_receipt_auto) {
         setSaleReceipt(receiptData);
@@ -888,7 +899,7 @@ const POS = () => {
 
   const addSaleTab = () => {
     const newId = nextTabId;
-    setTabs(prev => [...prev, { id: newId, cart: [], paymentMethod: 'efectivo', pagoSplit: false, pagos: defaultPagos, colorIndex: prev.length % TAB_COLORS.length, customer: null, invoiceConfig: { ...defaultInvoiceConfig }, modifyingSaleId: null, modifyingInvoiceNum: null }]);
+    setTabs(prev => [...prev, { id: newId, cart: [], paymentMethod: 'efectivo', pagoSplit: false, pagos: defaultPagos, colorIndex: prev.length % TAB_COLORS.length, customer: null, invoiceConfig: { ...defaultInvoiceConfig }, modifyingSaleId: null, modifyingInvoiceNum: null, ventaPedidosya: false }]);
     setActiveTabId(newId);
     setNextTabId(prev => prev + 1);
     focusSearch();
@@ -1057,6 +1068,7 @@ const POS = () => {
             modifyingSaleId: sale.id,
             modifyingInvoiceNum: sale.numero_factura,
             createdForModification: true,
+            ventaPedidosya: sale.vendido_pedidosya || false,
           }
         ]);
         setActiveTabId(newId);
@@ -1067,6 +1079,7 @@ const POS = () => {
         setPaymentMethod(sale.metodo_pago || 'efectivo');
         setInvoiceConfig(saleInvoiceConfig);
         setModifyingSale(sale.id, sale.numero_factura);
+        setVentaPedidosya(sale.vendido_pedidosya || false);
       }
 
       toast.success(`Venta ${sale.numero_factura} cargada para modificación`);
@@ -1142,6 +1155,9 @@ const POS = () => {
       setPaymentMethod={setPaymentMethod}
       pagoSplit={pagoSplit}
       setPagoSplit={setPagoSplit}
+      pedidosyaEnabled={pedidosyaEnabled}
+      ventaPedidosya={ventaPedidosya}
+      setVentaPedidosya={setVentaPedidosya}
       pagos={pagos}
       setPagos={setPagos}
       splitValid={!pagoSplit || (() => {
@@ -1192,6 +1208,7 @@ const POS = () => {
       tieneFacturacion={tieneFacturacion}
       tieneClientes={tieneClientes}
       weightModalProduct={weightModalProduct}
+      weightModalClosing={weightModalClosing}
       confirmWeightModal={confirmWeightModal}
       cancelWeightModal={cancelWeightModal}
     />

@@ -3,6 +3,7 @@ import axios from 'axios';
 import { API } from '../../App';
 import { parseApiDate } from '../../lib/utils';
 import { toast } from 'sonner';
+import useModalClose from '../../useModalClose';
 import MargensReportView from './MargensReportView';
 
 const MargensReport = () => {
@@ -14,6 +15,7 @@ const MargensReport = () => {
   const [customDateFrom, setCustomDateFrom] = useState('');
   const [customDateTo, setCustomDateTo] = useState('');
   const [detailModal, setDetailModal] = useState(null);
+  const [detailModalClosing, closeDetailModal] = useModalClose(() => setDetailModal(null));
 
   const resetFilters = () => {
     setDateFilter('month');
@@ -110,6 +112,8 @@ const MargensReport = () => {
       onResetFilters={resetFilters}
       detailModal={detailModal}
       setDetailModal={setDetailModal}
+      detailModalClosing={detailModalClosing}
+      onCloseDetailModal={closeDetailModal}
       expandedSection={expandedSection}
       setExpandedSection={setExpandedSection}
       formatMoney={formatMoney}

@@ -15,7 +15,8 @@ const Dashboard = () => {
   const [branchFiltro, setBranchFiltro] = useState(null); // null = se inicializa con la del usuario
   const [lowStockAlertEnabled, setLowStockAlertEnabled] = useState(true);
   const primaryColor = getComputedStyle(document.documentElement).getPropertyValue('--primary').trim() || '#16a34a';
-  const { user } = useContext(AuthContext);
+  const { user, modulosActivos } = useContext(AuthContext);
+  const pedidosyaEnabled = modulosActivos.length === 0 || modulosActivos.includes('pedidosya');
 
   useEffect(() => {
     fetchDashboardStats();
@@ -162,6 +163,17 @@ const Dashboard = () => {
       });
     }
 
+    if (user?.rol === 'admin' && pedidosyaEnabled) {
+      actions.push({
+        title: 'Catálogo PedidosYa',
+        description: 'Gestionar publicación y precios',
+        href: '/pedidosya',
+        icon: 'PedidosYa',
+        color: 'bg-pink-500',
+        hoverText: 'group-hover:text-pink-600'
+      });
+    }
+
     return actions;
   };
 
@@ -186,6 +198,7 @@ const Dashboard = () => {
       showStats={showStats}
       showLowStockAlert={showLowStockAlert}
       formatAmount={formatAmount}
+      pedidosyaEnabled={pedidosyaEnabled}
     />
   );
 };

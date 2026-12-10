@@ -9,6 +9,7 @@ import {
   LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer
 } from 'recharts';
 import TicketModal from '../TicketModal';
+import useModalClose from '../../useModalClose';
 
 const formatPeriodDate = (s) => {
   if (!s) return '—';
@@ -23,6 +24,7 @@ const ProductMovementsModal = ({
   const [ventas, setVentas] = useState([]);
   const [loading, setLoading] = useState(true);
   const [ticketSale, setTicketSale] = useState(null);
+  const [ticketClosing, closeTicket] = useModalClose(() => setTicketSale(null));
   const [generatingPdf, setGeneratingPdf] = useState(false);
 
   useEffect(() => {
@@ -315,7 +317,8 @@ const ProductMovementsModal = ({
           config={config}
           afipConfig={afipConfig}
           title="Ticket de venta"
-          onClose={() => setTicketSale(null)}
+          closing={ticketClosing}
+          onClose={closeTicket}
           onPrint={() => window.print()}
         />
       )}

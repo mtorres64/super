@@ -16,99 +16,27 @@ const calcMargenPedidosYa = (precioSucursal, precioPedidosya) => {
 };
 
 const PedidosYa = () => {
-  const [activeTab, setActiveTab] = useState('productos');
-
-  // ─── Configuración ───
-  const [loadingConfig, setLoadingConfig] = useState(true);
+  // ─── Configuración (de solo lectura acá; se edita en Configuración → PedidosYa) ───
   const [configInfo, setConfigInfo] = useState(null);
-  const [form, setForm] = useState({
-    chain_id: '',
-    environment: 'production',
-    client_id: '',
-    client_secret: '',
-    webhook_secret: '',
-    vendors: [],
-  });
-  const [saving, setSaving] = useState(false);
-  const [testing, setTesting] = useState(false);
-  const [testResult, setTestResult] = useState(null);
   const [categories, setCategories] = useState([]);
+  const [appConfig, setAppConfig] = useState(null);
 
   useEffect(() => {
     axios.get(`${API}/categories`).then(res => setCategories(res.data)).catch(() => {});
+    axios.get(`${API}/config`).then(res => setAppConfig(res.data)).catch(() => {});
   }, []);
 
   const fetchConfig = useCallback(async () => {
-    setLoadingConfig(true);
     try {
       const res = await axios.get(`${API}/pedidosya/config`);
       setConfigInfo(res.data);
-      setForm(prev => ({
-        ...prev,
-        chain_id: res.data.chain_id || '',
-        environment: res.data.environment || 'production',
-        client_id: res.data.client_id || '',
-        client_secret: '',
-        webhook_secret: '',
-        vendors: res.data.vendors || [],
-      }));
       setSelectedBranchId(prevBranch => prevBranch || (res.data.sucursales?.[0]?.id || ''));
     } catch (err) {
       toast.error(err.response?.data?.detail || 'Error al cargar la configuración de PedidosYa');
-    } finally {
-      setLoadingConfig(false);
     }
   }, []);
 
   useEffect(() => { fetchConfig(); }, [fetchConfig]);
-
-  const updateForm = (field, value) => setForm(prev => ({ ...prev, [field]: value }));
-
-  const updateVendorRow = (branchId, vendorId) => {
-    setForm(prev => {
-      const exists = prev.vendors.some(v => v.branch_id === branchId);
-      const vendors = exists
-        ? prev.vendors.map(v => (v.branch_id === branchId ? { ...v, vendor_id: vendorId } : v))
-        : [...prev.vendors, { branch_id: branchId, vendor_id: vendorId }];
-      return { ...prev, vendors };
-    });
-  };
-
-  const handleSaveConfig = async () => {
-    if (!form.chain_id.trim()) { toast.error('Ingresá el Chain ID'); return; }
-    if (!form.client_id.trim()) { toast.error('Ingresá el Client ID'); return; }
-    setSaving(true);
-    try {
-      const payload = {
-        chain_id: form.chain_id.trim(),
-        environment: form.environment,
-        client_id: form.client_id.trim(),
-        vendors: form.vendors.filter(v => v.vendor_id && v.vendor_id.trim()),
-      };
-      if (form.client_secret) payload.client_secret = form.client_secret;
-      if (form.webhook_secret) payload.webhook_secret = form.webhook_secret;
-      await axios.put(`${API}/pedidosya/config`, payload);
-      toast.success('Configuración guardada');
-      await fetchConfig();
-    } catch (err) {
-      toast.error(err.response?.data?.detail || 'Error al guardar la configuración');
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const handleTestConnection = async () => {
-    setTesting(true);
-    setTestResult(null);
-    try {
-      const res = await axios.post(`${API}/pedidosya/test`);
-      setTestResult({ ok: true, mensaje: res.data.mensaje });
-    } catch (err) {
-      setTestResult({ ok: false, mensaje: err.response?.data?.detail || 'Error de conexión' });
-    } finally {
-      setTesting(false);
-    }
-  };
 
   // ─── Productos ───
   const [selectedBranchId, setSelectedBranchId] = useState('');
@@ -242,9 +170,7 @@ const PedidosYa = () => {
     }
   }, [selectedBranchId, page, search, selectedCategory, selectedKind, selectedEstado, selectedEnCatalogo, applyProductosData, fetchPedidosYaPageData, prefetchNextPage]);
 
-  useEffect(() => {
-    if (activeTab === 'productos') fetchProductos();
-  }, [activeTab, fetchProductos]);
+  useEffect(() => { fetchProductos(); }, [fetchProductos]);
 
   useEffect(() => { setPage(1); }, [selectedBranchId, search, selectedCategory, selectedKind, selectedEstado, selectedEnCatalogo]);
   // La selección manual (selectedRows) se acumula entre páginas y filtros, como en Gestión de Productos.
@@ -569,18 +495,8 @@ const PedidosYa = () => {
 
   return (
     <PedidosYaView
-      activeTab={activeTab}
-      setActiveTab={setActiveTab}
-      loadingConfig={loadingConfig}
       configInfo={configInfo}
-      form={form}
-      updateForm={updateForm}
-      updateVendorRow={updateVendorRow}
-      saving={saving}
-      onSaveConfig={handleSaveConfig}
-      testing={testing}
-      testResult={testResult}
-      onTestConnection={handleTestConnection}
+      appConfig={appConfig}
       selectedBranchId={selectedBranchId}
       setSelectedBranchId={setSelectedBranchId}
       productos={sortedProductos}

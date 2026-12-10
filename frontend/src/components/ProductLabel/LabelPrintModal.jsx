@@ -82,11 +82,14 @@ const SizeDropdown = ({ sizeId, mostrarPrecio, mostrarCodigoBarras, onSelect }) 
   );
 };
 
-const LabelPrintModal = ({ productos, onClose }) => {
+const LabelPrintModal = ({ productos, onClose, skuEnabled = true }) => {
   const [closing, handleClose] = useModalClose(onClose);
   const [sizeId, setSizeId] = useState('mediano');
   const [mostrarPrecio, setMostrarPrecio] = useState(true);
   const [mostrarCodigoBarras, setMostrarCodigoBarras] = useState(true);
+  const [codigoBarrasFuente, setCodigoBarrasFuente] = useState('producto');
+  const [mostrarSku, setMostrarSku] = useState(true);
+  const mostrarSkuEfectivo = skuEnabled && mostrarSku;
   const [mostrarLineasCorte, setMostrarLineasCorte] = useState(true);
   const [precioColor, setPrecioColor] = useState(false);
   const [cantidades, setCantidades] = useState(() => Object.fromEntries(productos.map(p => [p.id, 1])));
@@ -138,6 +141,8 @@ const LabelPrintModal = ({ productos, onClose }) => {
           sizeId={sizeId}
           mostrarPrecio={mostrarPrecio}
           mostrarCodigoBarras={mostrarCodigoBarras}
+          codigoBarrasFuente={codigoBarrasFuente}
+          mostrarSku={mostrarSkuEfectivo}
           nombreFontSize={nombreFontSize}
           precioFontSize={precioFontSize}
           mostrarLineasCorte={mostrarLineasCorte}
@@ -217,6 +222,41 @@ const LabelPrintModal = ({ productos, onClose }) => {
               />
               Mostrar código de barras
             </label>
+            {mostrarCodigoBarras && skuEnabled && (
+              <div className="pl-6 flex items-center gap-3 text-sm text-gray-600">
+                <label className="flex items-center gap-1.5 cursor-pointer">
+                  <input
+                    type="radio"
+                    name="codigo-barras-fuente"
+                    className="border-gray-300 text-green-600 focus:ring-green-500"
+                    checked={codigoBarrasFuente === 'producto'}
+                    onChange={() => setCodigoBarrasFuente('producto')}
+                  />
+                  Producto
+                </label>
+                <label className="flex items-center gap-1.5 cursor-pointer">
+                  <input
+                    type="radio"
+                    name="codigo-barras-fuente"
+                    className="border-gray-300 text-green-600 focus:ring-green-500"
+                    checked={codigoBarrasFuente === 'sku'}
+                    onChange={() => setCodigoBarrasFuente('sku')}
+                  />
+                  SKU
+                </label>
+              </div>
+            )}
+            {skuEnabled && (
+              <label className="flex items-center gap-2 text-sm text-gray-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  className="rounded border-gray-300 text-green-600 focus:ring-green-500"
+                  checked={mostrarSku}
+                  onChange={e => setMostrarSku(e.target.checked)}
+                />
+                Mostrar SKU
+              </label>
+            )}
             <label className="flex items-center gap-2 text-sm text-gray-700 cursor-pointer">
               <input
                 type="checkbox"

@@ -7,6 +7,7 @@ import { formatAmount, parseApiDate } from '../../lib/utils';
 import { toast } from 'sonner';
 import jsPDF from 'jspdf';
 import * as XLSX from 'xlsx';
+import useModalClose from '../../useModalClose';
 import SalesReportsView from './SalesReportsView';
 
 const PAYMENT_COLORS = {
@@ -15,7 +16,10 @@ const PAYMENT_COLORS = {
   transferencia: '#7c3aed'
 };
 
-const EMPTY_STATS = { totalSales: 0, totalRevenue: 0, averageSale: 0, paymentMethods: {}, branchStats: {} };
+const EMPTY_STATS = {
+  totalSales: 0, totalRevenue: 0, averageSale: 0, paymentMethods: {}, branchStats: {},
+  totalPedidosya: 0, totalPedidosyaRevenue: 0,
+};
 
 // Tope de filas para exportar PDF/Excel: el reporte en sí pagina en el backend
 // (ver fetchSales), pero exportar tiene que traer TODAS las ventas del período
@@ -24,11 +28,17 @@ const EMPTY_STATS = { totalSales: 0, totalRevenue: 0, averageSale: 0, paymentMet
 const EXPORT_LIMIT = 5000;
 
 const SalesReports = () => {
-  const { user: currentUser, activeBranch } = useContext(AuthContext);
+  const { user: currentUser, activeBranch, modulosActivos } = useContext(AuthContext);
   const [searchParams] = useSearchParams();
   const fromCaja = searchParams.get('from') === 'caja';
   const canFilterByUser = ['admin', 'supervisor'].includes(currentUser?.rol);
   const isCajero = currentUser?.rol === 'cajero';
+  const pedidosyaEnabled = modulosActivos.length === 0 || modulosActivos.includes('pedidosya');
+  // Sucursales que de verdad tienen tienda PedidosYa propia (Vendor ID configurado) — el filtro de
+  // canal (Local/PedidosYa) solo tiene sentido mostrarlo para esas, igual que el resto de pantallas
+  // que distinguen "módulo activo" de "esta sucursal vende por ese canal".
+  const [pedidosyaVendorBranchIds, setPedidosyaVendorBranchIds] = useState(new Set());
+  const [canalFilter, setCanalFilter] = useState('all');
 
   // `items`: solo la página actual (detalle completo, para la tabla/acciones).
   // `total`/`stats`/`dailyData`/`topProducts`/`creditNotes`: calculados en el
@@ -67,11 +77,16 @@ const SalesReports = () => {
     setCustomDateFrom('');
     setCustomDateTo('');
     setSearchQuery('');
+    setCanalFilter('all');
     setPage(1);
   };
   const [returnModal, setReturnModal] = useState(null);
   const [reprintSale, setReprintSale] = useState(null);
   const [reprintReturns, setReprintReturns] = useState([]);
+  const [reprintModalClosing, closeReprintModal] = useModalClose(() => {
+    setReprintSale(null);
+    setReprintReturns([]);
+  });
   const [retryingAfip, setRetryingAfip] = useState(null);
   const [retryingAfipNc, setRetryingAfipNc] = useState(null);
 
@@ -89,6 +104,31 @@ const SalesReports = () => {
     if (canFilterByUser) fetchUsers();
   }, []);
 
+  // Igual que en BranchManagement: el módulo puede estar activo a nivel empresa sin que esta
+  // sucursal tenga Vendor ID configurado (tienda PedidosYa propia) — sin eso, filtrar por canal
+  // no tiene sentido porque nunca va a haber ventas marcadas como PedidosYa en esa sucursal.
+  useEffect(() => {
+    if (!pedidosyaEnabled) return;
+    axios.get(`${API}/pedidosya/config`)
+      .then(res => {
+        const ids = (res.data.vendors || [])
+          .filter(v => v.vendor_id && v.vendor_id.trim())
+          .map(v => v.branch_id);
+        setPedidosyaVendorBranchIds(new Set(ids));
+      })
+      .catch(() => {});
+  }, [pedidosyaEnabled]);
+
+  const showCanalFilter = pedidosyaEnabled && (
+    branchFilter === 'all' ? pedidosyaVendorBranchIds.size > 0 : pedidosyaVendorBranchIds.has(branchFilter)
+  );
+
+  // Si cambian de sucursal a una sin tienda PedidosYa, el filtro de canal deja de tener sentido:
+  // lo reseteamos para no dejar un filtro aplicado que ya no se ve en pantalla.
+  useEffect(() => {
+    if (!showCanalFilter && canalFilter !== 'all') setCanalFilter('all');
+  }, [showCanalFilter, canalFilter]);
+
   // Debounce de la búsqueda: ahora cada tecla implica una request al backend
   // (antes filtraba en memoria sobre lo ya cargado), así que esperamos a que
   // el usuario termine de tipear en vez de pedir en cada cambio.
@@ -101,7 +141,7 @@ const SalesReports = () => {
 
   useEffect(() => {
     fetchSales();
-  }, [dateFilter, customDateFrom, customDateTo, branchFilter, userFilter, debouncedSearch, page, itemsPerPage]);
+  }, [dateFilter, customDateFrom, customDateTo, branchFilter, userFilter, canalFilter, debouncedSearch, page, itemsPerPage]);
 
   // Igual que en MargensReport/IncomeExpenseReport: traducimos el filtro de fecha de
   // la UI a un rango concreto para pedirle al backend solo esas ventas, en vez de
@@ -146,6 +186,7 @@ const SalesReports = () => {
     const params = { fecha_desde: range.desde, fecha_hasta: range.hasta, ...extra };
     if (branchFilter !== 'all') params.branch_id = branchFilter;
     if (userFilter !== 'all') params.cajero_id = userFilter;
+    if (showCanalFilter && canalFilter !== 'all') params.canal = canalFilter;
     if (debouncedSearch) params.search = debouncedSearch;
     return params;
   };
@@ -449,6 +490,7 @@ const SalesReports = () => {
         Factura: sale.numero_factura,
         Fecha: formatDate(sale.fecha),
         Sucursal: getBranchName(sale.branch_id),
+        ...(showCanalFilter && { Lugar: sale.vendido_pedidosya ? 'PedidosYa' : 'Local' }),
         Cajero: getCajeroName(sale.cajero_id) || sale.cajero_id,
         Total: sale.total,
         'Metodo Pago': sale.pagos?.length > 1
@@ -457,7 +499,10 @@ const SalesReports = () => {
         Items: sale.items.length,
       }));
       const ws = XLSX.utils.json_to_sheet(rows);
-      ws['!cols'] = [
+      ws['!cols'] = showCanalFilter ? [
+        { wch: 16 }, { wch: 18 }, { wch: 22 }, { wch: 12 }, { wch: 22 },
+        { wch: 12 }, { wch: 16 }, { wch: 8 },
+      ] : [
         { wch: 16 }, { wch: 18 }, { wch: 22 }, { wch: 22 },
         { wch: 12 }, { wch: 16 }, { wch: 8 },
       ];
@@ -501,6 +546,18 @@ const SalesReports = () => {
     }
   };
 
+  // Desde la grilla de Notas de Crédito solo tenemos el sale_id (la nota no trae
+  // la venta completa embebida), así que hay que resolverla antes de reutilizar
+  // el mismo modal de ticket que usa la grilla de Ventas.
+  const handleReprintSaleById = async (saleId) => {
+    try {
+      const res = await axios.get(`${API}/sales/${saleId}`);
+      await handleReprintSale(res.data);
+    } catch {
+      toast.error('No se pudo cargar la venta de esa nota de crédito');
+    }
+  };
+
   return (
     <SalesReportsView
       loading={initialLoad}
@@ -513,6 +570,9 @@ const SalesReports = () => {
       dateFilter={dateFilter}
       branchFilter={branchFilter}
       userFilter={userFilter}
+      showCanalFilter={showCanalFilter}
+      canalFilter={canalFilter}
+      onSetCanalFilter={(val) => { setCanalFilter(val); setPage(1); }}
       page={page}
       customDateFrom={customDateFrom}
       customDateTo={customDateTo}
@@ -549,6 +609,9 @@ const SalesReports = () => {
       onSetReprintSale={setReprintSale}
       onSetReprintReturns={setReprintReturns}
       onHandleReprintSale={handleReprintSale}
+      onHandleReprintSaleById={handleReprintSaleById}
+      reprintModalClosing={reprintModalClosing}
+      onCloseReprintModal={closeReprintModal}
       onHandleExportPDF={handleExportPDF}
       onExportToXLSX={exportToXLSX}
       onOpenReturnModal={openReturnModal}

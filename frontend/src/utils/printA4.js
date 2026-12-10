@@ -361,10 +361,11 @@ export function printDocumentA4(sale, {
   window.open(url, '_blank');
 }
 
-export function printRemitoA4(compra, { config = {}, sucursal = null, formatDate, formatMoney } = {}) {
+export function printRemitoA4(compra, { config = {}, sucursal = null, formatDate, formatMoney, products = [] } = {}) {
   if (!compra) return;
 
   const items = compra.items.filter(it => it.descripcion);
+  const productsById = new Map(products.map(p => [p.product_id, p]));
 
   const pdf    = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
   const W      = 210;
@@ -470,10 +471,12 @@ export function printRemitoA4(compra, { config = {}, sucursal = null, formatDate
   pdf.setTextColor(255, 255, 255);
   pdf.setFontSize(8);
   pdf.setFont('helvetica', 'bold');
-  pdf.text('DESCRIPCIÓN',  margin + 2,    y + 5);
-  pdf.text('CANTIDAD',     margin + 105,  y + 5, { align: 'right' });
-  pdf.text('COSTO UNIT.',  margin + 140,  y + 5, { align: 'right' });
-  pdf.text('SUBTOTAL',     right - 2,     y + 5, { align: 'right' });
+  pdf.text('DESCRIPCIÓN',    margin + 2,    y + 5);
+  pdf.text('SKU',            margin + 58,   y + 5);
+  pdf.text('CÓD. BARRAS',    margin + 83,   y + 5);
+  pdf.text('CANTIDAD',       margin + 128,  y + 5, { align: 'right' });
+  pdf.text('COSTO UNIT.',    margin + 155,  y + 5, { align: 'right' });
+  pdf.text('SUBTOTAL',       right - 2,     y + 5, { align: 'right' });
   pdf.setTextColor(0, 0, 0);
   y += 8;
 
@@ -484,16 +487,21 @@ export function printRemitoA4(compra, { config = {}, sucursal = null, formatDate
       pdf.setFillColor(248, 248, 248);
       pdf.rect(margin, y - 1, right - margin, 7, 'F');
     }
+    const meta = productsById.get(item.product_id);
     pdf.setFontSize(8);
-    const nameLines = pdf.splitTextToSize(item.descripcion, 99);
+    const nameLines = pdf.splitTextToSize(item.descripcion, 54);
     pdf.text(nameLines[0], margin + 2, y + 4);
+    pdf.setFontSize(7);
+    pdf.text(meta?.sku || '-', margin + 58, y + 4);
+    pdf.text(meta?.codigo_barras || '-', margin + 83, y + 4);
+    pdf.setFontSize(8);
     pdf.text(
       Number(item.cantidad).toLocaleString('es-AR'),
-      margin + 105, y + 4, { align: 'right' }
+      margin + 128, y + 4, { align: 'right' }
     );
     pdf.text(
       `$ ${formatMoney ? formatMoney(item.precio_unitario) : formatAmount(item.precio_unitario)}`,
-      margin + 140, y + 4, { align: 'right' }
+      margin + 155, y + 4, { align: 'right' }
     );
     pdf.text(
       `$ ${formatMoney ? formatMoney(item.subtotal) : formatAmount(item.subtotal)}`,

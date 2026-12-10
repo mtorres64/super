@@ -3,6 +3,7 @@ import axios from 'axios';
 import { API, AuthContext } from '../../App';
 import { toast } from 'sonner';
 import jsPDF from 'jspdf';
+import useModalClose from '../../useModalClose';
 import StockAlertsView from './StockAlertsView';
 
 const ITEMS_PER_PAGE = 20;
@@ -214,7 +215,7 @@ const StockAlerts = () => {
     setModal({ open: true, item, action, value: action === 'stock_minimo' ? String(item.stock_minimo) : '' });
   };
 
-  const closeModal = () => setModal({ open: false, item: null, action: null, value: '' });
+  const [modalClosing, closeModal] = useModalClose(() => setModal({ open: false, item: null, action: null, value: '' }));
 
   const handleSave = async () => {
     const { item, action, value } = modal;
@@ -261,6 +262,7 @@ const StockAlerts = () => {
       exportingExcel={exportingExcel}
       exportingPdf={exportingPdf}
       modal={modal}
+      modalClosing={modalClosing}
       saving={saving}
       ITEMS_PER_PAGE={ITEMS_PER_PAGE}
       onRefresh={() => fetchAlerts(currentPage)}
