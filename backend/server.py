@@ -3802,6 +3802,21 @@ async def upload_logo(file: UploadFile = File(...), user: User = Depends(require
 # Tipos de comprobante soportados (sin notas de crédito)
 TIPOS_COMPROBANTE_FACTURA = {1, 6, 11, 2, 7}   # A, B, C, NDebA, NDebB
 
+# Tope de comprobantes electrónicos por mes calendario, por plan. Un plan ausente de este dict
+# (ej. "empresarial") factura sin límite. Solo cuenta ventas donde se pidió un comprobante AFIP
+# (tipo_comprobante != None); no cuenta notas de crédito automáticas por devolución.
+LIMITE_COMPROBANTES_MENSUAL: dict[str, int] = {"profesional": 800}
+
+async def _contar_comprobantes_mes(empresa_id: str) -> int:
+    """Comprobantes AFIP pedidos en el mes calendario en curso (autorizados o en contingencia:
+    el número de comprobante ya quedó asignado en ambos casos)."""
+    inicio_mes = datetime.now(timezone.utc).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    return await db.sales.count_documents({
+        "empresa_id": empresa_id,
+        "tipo_comprobante": {"$ne": None},
+        "fecha": {"$gte": inicio_mes},
+    })
+
 # Alícuotas IVA AFIP: tax_rate (decimal) → id interno WSFE
 _IVA_ALICUOTA = [(0.27, 6), (0.21, 5), (0.105, 4), (0.05, 8), (0.025, 9), (0.0, 3)]
 
@@ -3914,6 +3929,18 @@ async def create_sale(sale_data: SaleCreate, user: User = Depends(get_current_us
     })
     if not current_session:
         raise HTTPException(status_code=400, detail="Debe abrir una caja en esta sucursal antes de realizar ventas")
+
+    if sale_data.tipo_comprobante is not None and sale_data.tipo_comprobante in TIPOS_COMPROBANTE_FACTURA:
+        suscripcion_actual = await _get_or_create_suscripcion(user.empresa_id)
+        plan_tier_actual = suscripcion_actual.get("plan_tier", "profesional")
+        limite_comprobantes = LIMITE_COMPROBANTES_MENSUAL.get(plan_tier_actual)
+        if limite_comprobantes is not None:
+            comprobantes_usados = await _contar_comprobantes_mes(user.empresa_id)
+            if comprobantes_usados >= limite_comprobantes:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Alcanzaste el límite de {limite_comprobantes} comprobantes electrónicos de este mes del plan Profesional. Actualizá al plan Empresarial para emitir sin límite, o completá esta venta como ticket."
+                )
 
     # Get current configuration for tax rate
     config = await db.configuration.find_one({"empresa_id": user.empresa_id})
@@ -6302,6 +6329,8 @@ async def get_cuenta_status(user: User = Depends(require_role([UserRole.ADMIN]))
     modules_removidos = doc.get("modules_removidos", [])
     empresa = await db.empresas.find_one({"id": user.empresa_id})
     empresa_nombre = empresa["nombre"] if empresa else ""
+    comprobantes_limite_mensual = LIMITE_COMPROBANTES_MENSUAL.get(plan_tier)
+    comprobantes_usados_mes = await _contar_comprobantes_mes(user.empresa_id) if comprobantes_limite_mensual is not None else None
     return {
         "id": doc["id"],
         "empresa_nombre": empresa_nombre,
@@ -6321,6 +6350,8 @@ async def get_cuenta_status(user: User = Depends(require_role([UserRole.ADMIN]))
         "sucursales_extra": doc.get("sucursales_extra", 0),
         "usuarios_extra_packs": doc.get("usuarios_extra_packs", 0),
         "descuento_pct": doc.get("descuento_pct", 0),
+        "comprobantes_limite_mensual": comprobantes_limite_mensual,
+        "comprobantes_usados_mes": comprobantes_usados_mes,
         **estado,
     }
 
@@ -7236,6 +7267,8 @@ async def owner_get_cliente(empresa_id: str, _=Depends(verify_owner_token)):
         {"empresa_id": empresa_id, "activo": True}
     ).sort("created_at", 1).to_list(100)
     sucursales = [{"id": s["id"], "nombre": s["nombre"]} for s in sucursales_docs]
+    comprobantes_limite_mensual = LIMITE_COMPROBANTES_MENSUAL.get(plan_tier)
+    comprobantes_usados_mes = await _contar_comprobantes_mes(empresa_id) if comprobantes_limite_mensual is not None else None
     return {
         "id": emp["id"],
         "nombre": emp["nombre"],
@@ -7250,6 +7283,8 @@ async def owner_get_cliente(empresa_id: str, _=Depends(verify_owner_token)):
         "modules_extra": modules_extra,
         "modules_removidos": modules_removidos,
         "modules_activos": calcular_modules_activos(plan_tier, modules_extra, modules_removidos),
+        "comprobantes_limite_mensual": comprobantes_limite_mensual,
+        "comprobantes_usados_mes": comprobantes_usados_mes,
         "sucursales_activas": len(sucursales),
         "sucursales": sucursales,
     }

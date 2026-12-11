@@ -1262,6 +1262,18 @@ const ClienteDetalleView = ({ clienteId, token, onBack, onDelete }) => {
                   <dd className="text-sm text-gray-200">Día {sus.dia_facturacion} de cada mes</dd>
                 </div>
               )}
+              {cliente.comprobantes_limite_mensual != null && (
+                <div className="flex justify-between items-center">
+                  <dt className="text-sm text-gray-500">Comprobantes AFIP este mes</dt>
+                  <dd className={`text-sm font-semibold ${
+                    (cliente.comprobantes_usados_mes ?? 0) >= cliente.comprobantes_limite_mensual ? 'text-red-400' :
+                    (cliente.comprobantes_usados_mes ?? 0) / cliente.comprobantes_limite_mensual >= 0.9 ? 'text-amber-400' :
+                    'text-gray-200'
+                  }`}>
+                    {cliente.comprobantes_usados_mes ?? 0} / {cliente.comprobantes_limite_mensual}
+                  </dd>
+                </div>
+              )}
               {/* Débito automático */}
               <div className="pt-2 mt-2 border-t border-gray-800">
                 <div className="flex items-center justify-between">

@@ -40,14 +40,14 @@ const TIER_CONFIG = [
     key: 'profesional',
     label: 'Profesional',
     badgeCls: 'bg-blue-100 text-blue-700',
-    features: ['Todo Emprendedor', 'Clientes', 'Facturación Electrónica (AFIP/ARCA)', 'Reportes de Ventas', 'Compras y Proveedores', 'Alertas de Stock', 'Usuarios y Roles', 'Configuración'],
+    features: ['Todo Emprendedor', 'Clientes', 'Facturación Electrónica (AFIP/ARCA) — hasta 800 comprobantes/mes', 'Reportes de Ventas', 'Compras y Proveedores', 'Alertas de Stock', 'Usuarios y Roles', 'Configuración'],
     limits: { usuarios: 'Hasta 5 usuarios', sucursales: '1 sucursal' },
   },
   {
     key: 'empresarial',
     label: 'Empresarial',
     badgeCls: 'bg-violet-100 text-violet-700',
-    features: ['Todo Profesional', 'Multi-sucursal'],
+    features: ['Todo Profesional', 'Facturación Electrónica sin límite de comprobantes', 'Multi-sucursal'],
     limits: { usuarios: 'Hasta 15 usuarios', sucursales: 'Hasta 3 sucursales' },
   },
 ];
@@ -537,6 +537,32 @@ const CuentaView = ({
           ) : (
             <p className="text-gray-500">No se encontró información de suscripción.</p>
           )}
+
+          {suscripcion?.comprobantes_limite_mensual != null && (() => {
+            const usados = suscripcion.comprobantes_usados_mes ?? 0;
+            const limite = suscripcion.comprobantes_limite_mensual;
+            const pct = Math.min(100, Math.round((usados / limite) * 100));
+            const cerca = pct >= 90;
+            return (
+              <div className="mt-4 pt-4 border-t border-gray-100">
+                <div className="flex items-center justify-between mb-1">
+                  <p className="text-xs text-gray-500 uppercase tracking-wide">Comprobantes electrónicos este mes</p>
+                  <p className={`text-sm font-semibold ${cerca ? 'text-amber-600' : 'text-gray-900'}`}>{usados} / {limite}</p>
+                </div>
+                <div className="w-full h-2 bg-gray-100 rounded-full overflow-hidden">
+                  <div
+                    className={`h-full rounded-full ${cerca ? 'bg-amber-500' : 'bg-primary'}`}
+                    style={{ width: `${pct}%` }}
+                  />
+                </div>
+                {cerca && (
+                  <p className="text-xs text-amber-600 mt-1">
+                    Estás cerca del límite del plan Profesional. Actualizá a Empresarial para facturar sin límite.
+                  </p>
+                )}
+              </div>
+            );
+          })()}
         </div>
 
         {/* Selección de plan y botones de pago */}
