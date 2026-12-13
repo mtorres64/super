@@ -49,6 +49,7 @@ const PedidosYa = () => {
   const [selectedKind, setSelectedKind] = useState('');
   const [selectedEstado, setSelectedEstado] = useState('publicado');
   const [selectedEnCatalogo, setSelectedEnCatalogo] = useState('');
+  const [selectedAlerta, setSelectedAlerta] = useState('');
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [total, setTotal] = useState(0);
@@ -87,10 +88,10 @@ const PedidosYa = () => {
     if (selectedEstado !== '') setSelectedEnCatalogo('');
   }, [selectedEstado]);
 
-  const buildPageCacheKey = (branchId, pageNum, searchVal, categoryId, kindVal, estadoVal, enCatalogoVal) =>
-    JSON.stringify([branchId, pageNum, searchVal || '', categoryId || '', kindVal || '', estadoVal || '', enCatalogoVal || '']);
+  const buildPageCacheKey = (branchId, pageNum, searchVal, categoryId, kindVal, estadoVal, enCatalogoVal, alertaVal) =>
+    JSON.stringify([branchId, pageNum, searchVal || '', categoryId || '', kindVal || '', estadoVal || '', enCatalogoVal || '', alertaVal || '']);
 
-  const fetchPedidosYaPageData = useCallback(async (branchId, pageNum, searchVal, categoryId, kindVal, estadoVal, enCatalogoVal) => {
+  const fetchPedidosYaPageData = useCallback(async (branchId, pageNum, searchVal, categoryId, kindVal, estadoVal, enCatalogoVal, alertaVal) => {
     const res = await axios.get(`${API}/pedidosya/productos`, {
       params: {
         branch_id: branchId, page: pageNum, per_page: perPage,
@@ -99,6 +100,7 @@ const PedidosYa = () => {
         kind: kindVal || undefined,
         estado: estadoVal || undefined,
         en_catalogo: enCatalogoVal || undefined,
+        alerta: alertaVal || undefined,
       },
     });
     return res.data;
@@ -116,14 +118,14 @@ const PedidosYa = () => {
   }, []);
 
   // Prefetch en 2do plano de la página siguiente. Guarda a lo sumo una, pisando cualquier otra pendiente.
-  const prefetchNextPage = useCallback((branchId, currentPage, totalPagesVal, searchVal, categoryId, kindVal, estadoVal, enCatalogoVal) => {
+  const prefetchNextPage = useCallback((branchId, currentPage, totalPagesVal, searchVal, categoryId, kindVal, estadoVal, enCatalogoVal, alertaVal) => {
     const nextPage = currentPage + 1;
     if (nextPage > totalPagesVal) return;
-    const key = buildPageCacheKey(branchId, nextPage, searchVal, categoryId, kindVal, estadoVal, enCatalogoVal);
+    const key = buildPageCacheKey(branchId, nextPage, searchVal, categoryId, kindVal, estadoVal, enCatalogoVal, alertaVal);
     if ((prefetchedRef.current && prefetchedRef.current.key === key) || prefetchInFlightKeyRef.current === key) return;
     prefetchInFlightKeyRef.current = key;
     setPrefetchingNext(true);
-    fetchPedidosYaPageData(branchId, nextPage, searchVal, categoryId, kindVal, estadoVal, enCatalogoVal)
+    fetchPedidosYaPageData(branchId, nextPage, searchVal, categoryId, kindVal, estadoVal, enCatalogoVal, alertaVal)
       .then(data => {
         // Solo la guardamos si nadie pidió otra cosa mientras tanto (si no, ya no sirve: se descarta).
         if (prefetchInFlightKeyRef.current === key) prefetchedRef.current = { key, data };
@@ -140,27 +142,27 @@ const PedidosYa = () => {
   const fetchProductos = useCallback(async () => {
     if (!selectedBranchId) return;
     const requestId = ++requestIdRef.current;
-    const cacheKey = buildPageCacheKey(selectedBranchId, page, search, selectedCategory, selectedKind, selectedEstado, selectedEnCatalogo);
+    const cacheKey = buildPageCacheKey(selectedBranchId, page, search, selectedCategory, selectedKind, selectedEstado, selectedEnCatalogo, selectedAlerta);
     const prefetched = prefetchedRef.current && prefetchedRef.current.key === cacheKey ? prefetchedRef.current.data : null;
     // Se consume una sola vez: si no es lo que pedimos, o si la usamos, se descarta igual (nunca se acumula).
     prefetchedRef.current = null;
     if (prefetched) {
       setProductosError(null);
       applyProductosData(prefetched);
-      prefetchNextPage(selectedBranchId, page, prefetched.total_pages, search, selectedCategory, selectedKind, selectedEstado, selectedEnCatalogo);
+      prefetchNextPage(selectedBranchId, page, prefetched.total_pages, search, selectedCategory, selectedKind, selectedEstado, selectedEnCatalogo, selectedAlerta);
       return;
     }
     setLoadingProductos(true);
     setProductosError(null);
     try {
-      const data = await fetchPedidosYaPageData(selectedBranchId, page, search, selectedCategory, selectedKind, selectedEstado, selectedEnCatalogo);
+      const data = await fetchPedidosYaPageData(selectedBranchId, page, search, selectedCategory, selectedKind, selectedEstado, selectedEnCatalogo, selectedAlerta);
       // Si mientras esperábamos ya se disparó una petición más nueva (otra página/filtro), descartamos esta.
       if (requestIdRef.current !== requestId) return;
       applyProductosData(data);
       if (data.total === 0 && search.trim() && selectedEstado) {
         setSelectedEstado('');
       }
-      prefetchNextPage(selectedBranchId, page, data.total_pages, search, selectedCategory, selectedKind, selectedEstado, selectedEnCatalogo);
+      prefetchNextPage(selectedBranchId, page, data.total_pages, search, selectedCategory, selectedKind, selectedEstado, selectedEnCatalogo, selectedAlerta);
     } catch (err) {
       if (requestIdRef.current !== requestId) return;
       setProductos([]);
@@ -168,16 +170,16 @@ const PedidosYa = () => {
     } finally {
       if (requestIdRef.current === requestId) setLoadingProductos(false);
     }
-  }, [selectedBranchId, page, search, selectedCategory, selectedKind, selectedEstado, selectedEnCatalogo, applyProductosData, fetchPedidosYaPageData, prefetchNextPage]);
+  }, [selectedBranchId, page, search, selectedCategory, selectedKind, selectedEstado, selectedEnCatalogo, selectedAlerta, applyProductosData, fetchPedidosYaPageData, prefetchNextPage]);
 
   useEffect(() => { fetchProductos(); }, [fetchProductos]);
 
-  useEffect(() => { setPage(1); }, [selectedBranchId, search, selectedCategory, selectedKind, selectedEstado, selectedEnCatalogo]);
+  useEffect(() => { setPage(1); }, [selectedBranchId, search, selectedCategory, selectedKind, selectedEstado, selectedEnCatalogo, selectedAlerta]);
   // La selección manual (selectedRows) se acumula entre páginas y filtros, como en Gestión de Productos.
   // Solo se resetea al cambiar de sucursal (el set de productos/precios es otro) o al limpiarla a mano.
   useEffect(() => { setSelectedRows(new Set()); setSelectAllGlobal(false); }, [selectedBranchId]);
   // selectAllGlobal está atado al filtro actual: si cambian los filtros, "todos" deja de tener sentido.
-  useEffect(() => { setSelectAllGlobal(false); }, [search, selectedCategory, selectedKind, selectedEstado, selectedEnCatalogo]);
+  useEffect(() => { setSelectAllGlobal(false); }, [search, selectedCategory, selectedKind, selectedEstado, selectedEnCatalogo, selectedAlerta]);
 
   const toggleRowSelection = (productId) => {
     setSelectAllGlobal(false);
@@ -267,7 +269,17 @@ const PedidosYa = () => {
       });
       const nuevoMargen = calcMargenPedidosYa(producto.precio_sucursal, nuevoPrecio);
       setProductos(prev => prev.map(p => (
-        p.product_id === producto.product_id ? { ...p, precio_pedidosya: nuevoPrecio, margen_pedidosya: nuevoMargen } : p
+        p.product_id === producto.product_id
+          ? {
+              ...p,
+              precio_pedidosya: nuevoPrecio,
+              margen_pedidosya: nuevoMargen,
+              margen_pedidosya_actual: nuevoMargen,
+              margen_pedidosya_desactualizado: false,
+              precio_pedidosya_configurado: nuevoPrecio,
+              precio_pedidosya_discrepancia: false,
+            }
+          : p
       )));
       prefetchedRef.current = null;
       toast.success('Precio enviado para actualizar en PedidosYa');
@@ -289,7 +301,9 @@ const PedidosYa = () => {
       });
       const nuevoMargen = calcMargenPedidosYa(producto.precio_sucursal, nuevoPrecio);
       setProductos(prev => prev.map(p => (
-        p.product_id === producto.product_id ? { ...p, precio_pedidosya_alta: nuevoPrecio, margen_pedidosya: nuevoMargen } : p
+        p.product_id === producto.product_id
+          ? { ...p, precio_pedidosya_alta: nuevoPrecio, margen_pedidosya: nuevoMargen, margen_pedidosya_actual: nuevoMargen, margen_pedidosya_desactualizado: false }
+          : p
       )));
       const info = productInfoRef.current.get(producto.product_id);
       productInfoRef.current.set(producto.product_id, { ...(info || {}), precio_pedidosya_alta: nuevoPrecio });
@@ -330,6 +344,7 @@ const PedidosYa = () => {
         params.kind = selectedKind || undefined;
         params.estado = selectedEstado || undefined;
         params.en_catalogo = selectedEnCatalogo || undefined;
+        params.alerta = selectedAlerta || undefined;
       }
       const response = await axios.get(`${API}/pedidosya/productos/export`, {
         params,
@@ -375,7 +390,9 @@ const PedidosYa = () => {
       const res = await axios.put(`${API}/pedidosya/catalogo/precio-bulk`, payload);
       const precioPorProducto = new Map((res.data.detalle || []).map(it => [it.product_id, it.precio]));
       setProductos(prev => prev.map(p => (
-        precioPorProducto.has(p.product_id) ? { ...p, precio_pedidosya: precioPorProducto.get(p.product_id) } : p
+        precioPorProducto.has(p.product_id)
+          ? { ...p, precio_pedidosya: precioPorProducto.get(p.product_id), precio_pedidosya_configurado: precioPorProducto.get(p.product_id), precio_pedidosya_discrepancia: false }
+          : p
       )));
       const omitidos = res.data.omitidos?.length || 0;
       prefetchedRef.current = null;
@@ -515,6 +532,8 @@ const PedidosYa = () => {
       setSelectedEstado={setSelectedEstado}
       selectedEnCatalogo={selectedEnCatalogo}
       setSelectedEnCatalogo={setSelectedEnCatalogo}
+      selectedAlerta={selectedAlerta}
+      setSelectedAlerta={setSelectedAlerta}
       page={page}
       setPage={setPage}
       totalPages={totalPages}

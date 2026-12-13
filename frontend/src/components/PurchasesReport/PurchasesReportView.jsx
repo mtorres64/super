@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import DatePickerInput from '../ui/DatePickerInput';
 import {
   Calendar,
@@ -11,6 +11,8 @@ import {
   Truck,
   Printer,
   RotateCcw,
+  MoreVertical,
+  SlidersHorizontal,
 } from 'lucide-react';
 import SortIcon from '../ui/SortIcon';
 import DropdownSelect from '../ui/DropdownSelect';
@@ -56,30 +58,73 @@ const PurchasesReportView = ({
   sortConfig,
   requestSort,
 }) => {
+  const [showMobileMenu, setShowMobileMenu] = useState(false);
+  const [showMobileFilters, setShowMobileFilters] = useState(false);
+  const hasActiveFilters = branchFilter !== 'all' || proveedorFilter !== 'all' || dateFilter !== 'all' || customDateFrom || customDateTo;
+
   return (
-    <div className="p-6">
-      <div className="flex flex-col md:flex-row md:justify-between md:items-center mb-6 gap-3">
-        <div>
-          <h1 className="text-3xl font-bold text-gray-900 mb-2">Reporte de Compras</h1>
-          <p className="text-gray-600">Análisis y estadísticas de compras a proveedores</p>
+    <div className="p-6" onClick={() => setShowMobileMenu(false)}>
+      <div className="mb-6">
+        {/* Mobile: título + menú desplegable */}
+        <div className="flex items-center justify-between md:hidden">
+          <div>
+            <h1 className="text-3xl font-bold text-gray-900">Reporte de Compras</h1>
+            <p className="text-gray-600">Análisis y estadísticas de compras a proveedores</p>
+          </div>
+          <div className="relative flex-shrink-0" onClick={(e) => e.stopPropagation()}>
+            <button
+              onClick={() => setShowMobileMenu(v => !v)}
+              className="btn btn-secondary p-2"
+            >
+              <MoreVertical className="w-5 h-5" />
+            </button>
+            {showMobileMenu && (
+              <div className="absolute right-0 mt-1 w-56 bg-white border border-gray-200 rounded-lg shadow-lg z-20 py-1">
+                <button
+                  onClick={() => { handleExportPDF(); setShowMobileMenu(false); }}
+                  className="flex items-center gap-2 w-full px-4 py-2.5 text-sm hover:bg-gray-50 text-gray-700 disabled:opacity-50 disabled:cursor-not-allowed"
+                  disabled={filteredCompras.length === 0 || generatingPdf}
+                >
+                  <Printer className="w-4 h-4" />
+                  {generatingPdf ? 'Generando PDF...' : 'Descargar PDF'}
+                </button>
+                <button
+                  onClick={() => { exportToXLSX(); setShowMobileMenu(false); }}
+                  className="flex items-center gap-2 w-full px-4 py-2.5 text-sm hover:bg-gray-50 text-gray-700 disabled:opacity-50 disabled:cursor-not-allowed"
+                  disabled={filteredCompras.length === 0}
+                >
+                  <Download className="w-4 h-4" />
+                  Exportar Excel
+                </button>
+              </div>
+            )}
+          </div>
         </div>
-        <div className="flex flex-wrap gap-2">
-          <button
-            onClick={handleExportPDF}
-            className="btn btn-secondary flex items-center gap-2"
-            disabled={filteredCompras.length === 0 || generatingPdf}
-          >
-            <Printer className="w-4 h-4" />
-            {generatingPdf ? 'Generando PDF...' : 'Descargar PDF'}
-          </button>
-          <button
-            onClick={exportToXLSX}
-            className="btn btn-secondary"
-            disabled={filteredCompras.length === 0}
-          >
-            <Download className="w-4 h-4" />
-            Exportar Excel
-          </button>
+
+        {/* Desktop: layout original */}
+        <div className="hidden md:flex justify-between items-center">
+          <div>
+            <h1 className="text-3xl font-bold text-gray-900 mb-2">Reporte de Compras</h1>
+            <p className="text-gray-600">Análisis y estadísticas de compras a proveedores</p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <button
+              onClick={handleExportPDF}
+              className="btn btn-secondary flex items-center gap-2"
+              disabled={filteredCompras.length === 0 || generatingPdf}
+            >
+              <Printer className="w-4 h-4" />
+              {generatingPdf ? 'Generando PDF...' : 'Descargar PDF'}
+            </button>
+            <button
+              onClick={exportToXLSX}
+              className="btn btn-secondary"
+              disabled={filteredCompras.length === 0}
+            >
+              <Download className="w-4 h-4" />
+              Exportar Excel
+            </button>
+          </div>
         </div>
       </div>
 
@@ -91,52 +136,121 @@ const PurchasesReportView = ({
             <span className="font-medium text-gray-700">Filtrar por:</span>
           </div>
 
-          {/* Filtro sucursal */}
-          <DropdownSelect
-            icon={Building2}
-            value={branchFilter}
-            onChange={setBranchFilter}
-            minWidth="12rem"
-            options={[
-              { value: 'all', label: 'Todas las sucursales', isDefault: true, triggerLabel: 'Sucursal', icon: Building2 },
-              ...branches.map(branch => ({ value: branch.id, label: branch.nombre, icon: Building2 })),
-            ]}
-          />
+          {/* Botón filtros — solo mobile */}
+          <button
+            type="button"
+            onClick={() => setShowMobileFilters(v => !v)}
+            className="md:!hidden btn btn-secondary relative flex-shrink-0 ml-auto"
+          >
+            <SlidersHorizontal className="w-4 h-4" />
+            {hasActiveFilters && (
+              <span className="absolute -top-1 -right-1 w-2.5 h-2.5 bg-blue-500 rounded-full border-2 border-white" />
+            )}
+          </button>
 
-          {/* Filtro proveedor */}
-          <DropdownSelect
-            icon={Truck}
-            value={proveedorFilter}
-            onChange={setProveedorFilter}
-            minWidth="12rem"
-            options={[
-              { value: 'all', label: 'Todos los proveedores', isDefault: true, triggerLabel: 'Proveedor', icon: Truck },
-              ...proveedores.map(prov => ({ value: prov.id, label: prov.nombre, icon: Truck })),
-            ]}
-          />
+          {/* Filtros inline — solo desktop */}
+          <div className="hidden md:flex items-center gap-4 flex-wrap flex-1">
+            {/* Filtro sucursal */}
+            <DropdownSelect
+              icon={Building2}
+              value={branchFilter}
+              onChange={setBranchFilter}
+              minWidth="12rem"
+              options={[
+                { value: 'all', label: 'Todas las sucursales', isDefault: true, triggerLabel: 'Sucursal', icon: Building2 },
+                ...branches.map(branch => ({ value: branch.id, label: branch.nombre, icon: Building2 })),
+              ]}
+            />
 
-          {/* Filtro fecha */}
-          <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
+            {/* Filtro proveedor */}
+            <DropdownSelect
+              icon={Truck}
+              value={proveedorFilter}
+              onChange={setProveedorFilter}
+              minWidth="12rem"
+              options={[
+                { value: 'all', label: 'Todos los proveedores', isDefault: true, triggerLabel: 'Proveedor', icon: Truck },
+                ...proveedores.map(prov => ({ value: prov.id, label: prov.nombre, icon: Truck })),
+              ]}
+            />
+
+            {/* Filtro fecha */}
+            <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
+              <DropdownSelect
+                icon={Calendar}
+                value={dateFilter}
+                onChange={setDateFilter}
+                options={DATE_FILTER_OPTIONS}
+                minWidth="13rem"
+                className="flex-shrink-0"
+              />
+              {dateFilter === 'custom' && (
+                <>
+                  <DatePickerInput value={customDateFrom} onChange={setCustomDateFrom} style={{ width: '9rem' }} />
+                  <DatePickerInput value={customDateTo} onChange={setCustomDateTo} style={{ width: '9rem' }} />
+                </>
+              )}
+            </div>
+            <button onClick={onResetFilters} className="btn btn-secondary btn-sm flex items-center gap-1.5 flex-shrink-0 ml-auto" title="Restablecer filtros">
+              <RotateCcw className="w-3.5 h-3.5" />
+              Restablecer
+            </button>
+          </div>
+        </div>
+
+        {/* Panel filtros móvil */}
+        {showMobileFilters && (
+          <div className="md:hidden mt-3 pt-3 border-t border-gray-100 flex flex-col gap-2">
+            {/* Filtro sucursal */}
+            <DropdownSelect
+              icon={Building2}
+              value={branchFilter}
+              onChange={setBranchFilter}
+              options={[
+                { value: 'all', label: 'Todas las sucursales', isDefault: true, triggerLabel: 'Sucursal', icon: Building2 },
+                ...branches.map(branch => ({ value: branch.id, label: branch.nombre, icon: Building2 })),
+              ]}
+              onSelect={() => setShowMobileFilters(false)}
+            />
+
+            {/* Filtro proveedor */}
+            <DropdownSelect
+              icon={Truck}
+              value={proveedorFilter}
+              onChange={setProveedorFilter}
+              options={[
+                { value: 'all', label: 'Todos los proveedores', isDefault: true, triggerLabel: 'Proveedor', icon: Truck },
+                ...proveedores.map(prov => ({ value: prov.id, label: prov.nombre, icon: Truck })),
+              ]}
+              onSelect={() => setShowMobileFilters(false)}
+            />
+
+            {/* Filtro fecha */}
             <DropdownSelect
               icon={Calendar}
               value={dateFilter}
               onChange={setDateFilter}
               options={DATE_FILTER_OPTIONS}
-              minWidth="13rem"
-              className="flex-shrink-0"
+              onSelect={() => setShowMobileFilters(false)}
             />
             {dateFilter === 'custom' && (
-              <>
-                <DatePickerInput value={customDateFrom} onChange={setCustomDateFrom} style={{ width: '9rem' }} />
-                <DatePickerInput value={customDateTo} onChange={setCustomDateTo} style={{ width: '9rem' }} />
-              </>
+              <div className="flex gap-2">
+                <DatePickerInput value={customDateFrom} onChange={setCustomDateFrom} style={{ width: '100%' }} />
+                <DatePickerInput value={customDateTo} onChange={setCustomDateTo} style={{ width: '100%' }} />
+              </div>
+            )}
+
+            {hasActiveFilters && (
+              <button
+                onClick={() => { onResetFilters(); setShowMobileFilters(false); }}
+                className="btn btn-secondary btn-sm flex items-center justify-center gap-1.5"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                Restablecer
+              </button>
             )}
           </div>
-          <button onClick={onResetFilters} className="btn btn-secondary btn-sm flex items-center gap-1.5 flex-shrink-0 ml-auto" title="Restablecer filtros">
-            <RotateCcw className="w-3.5 h-3.5" />
-            Restablecer
-          </button>
-        </div>
+        )}
       </div>
 
       {/* Tarjetas de estadísticas */}

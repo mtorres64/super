@@ -48,7 +48,7 @@ const DropdownSelect = ({ icon: DefaultIcon, value, onChange, options, minWidth,
                 key={opt.value}
                 type="button"
                 onClick={() => { onChange(opt.value); setOpen(false); onSelect?.(); }}
-                className={`w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-gray-50 ${opt.isDefault ? 'text-gray-500' : opt.value === value ? 'bg-blue-50 text-blue-700 font-medium' : 'text-gray-700'}`}
+                className={`w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-gray-50 ${opt.isDefault ? 'text-gray-500' : opt.value === value ? 'bg-[var(--primary-light)] text-[var(--primary)] font-medium' : 'text-gray-700'}`}
               >
                 <OptIcon className="h-4 w-4 flex-shrink-0" />{opt.label}
               </button>

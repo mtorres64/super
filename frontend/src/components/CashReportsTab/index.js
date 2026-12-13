@@ -3,7 +3,7 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import axios from 'axios';
 import { API } from '../../App';
 import { formatAmount, parseApiDate } from '../../lib/utils';
-import { Eye, Archive, Building2, User } from 'lucide-react';
+import { Eye, Archive, Building2, User, SlidersHorizontal, Filter } from 'lucide-react';
 import Pagination from '../Pagination';
 import DropdownSelect from '../ui/DropdownSelect';
 
@@ -20,6 +20,8 @@ const CashReportsTab = () => {
   const [users, setUsers] = useState([]);
   const [userFilter, setUserFilter] = useState(location.state?.userFilter ?? '');
   const [config, setConfig] = useState(null);
+  const [showMobileFilters, setShowMobileFilters] = useState(false);
+  const hasActiveFilters = !!branchFilter || !!userFilter;
 
   useEffect(() => {
     fetchBranches();
@@ -83,32 +85,82 @@ const CashReportsTab = () => {
       {/* Filtros */}
       {(branches.length > 1 || users.length > 0) && (
         <div className="bg-white rounded-2xl shadow p-4 mb-6">
-          <div className="flex flex-wrap gap-3 items-center">
-            {branches.length > 1 && (
-              <DropdownSelect
-                icon={Building2}
-                value={branchFilter}
-                onChange={(v) => { setBranchFilter(v); setPage(1); }}
-                minWidth="12rem"
-                options={[
-                  { value: '', label: 'Todas las sucursales', isDefault: true, triggerLabel: 'Sucursal', icon: Building2 },
-                  ...branches.map(b => ({ value: b.id, label: b.nombre, icon: Building2 })),
-                ]}
-              />
-            )}
-            {users.length > 0 && (
-              <DropdownSelect
-                icon={User}
-                value={userFilter}
-                onChange={(v) => { setUserFilter(v); setPage(1); }}
-                minWidth="12rem"
-                options={[
-                  { value: '', label: 'Todos los usuarios', isDefault: true, triggerLabel: 'Usuario', icon: User },
-                  ...users.map(u => ({ value: u.id, label: u.nombre, icon: User })),
-                ]}
-              />
-            )}
+          <div className="flex items-center gap-4 flex-wrap">
+            <div className="flex items-center gap-2">
+              <Filter className="w-4 h-4 text-gray-500" />
+              <span className="font-medium text-gray-700">Filtrar por:</span>
+            </div>
+
+            {/* Botón filtros — solo mobile */}
+            <button
+              type="button"
+              onClick={() => setShowMobileFilters(v => !v)}
+              className="md:!hidden btn btn-secondary relative flex-shrink-0 ml-auto"
+            >
+              <SlidersHorizontal className="w-4 h-4" />
+              {hasActiveFilters && (
+                <span className="absolute -top-1 -right-1 w-2.5 h-2.5 bg-blue-500 rounded-full border-2 border-white" />
+              )}
+            </button>
+
+            {/* Filtros inline — solo desktop */}
+            <div className="hidden md:flex flex-wrap gap-3 items-center flex-1">
+              {branches.length > 1 && (
+                <DropdownSelect
+                  icon={Building2}
+                  value={branchFilter}
+                  onChange={(v) => { setBranchFilter(v); setPage(1); }}
+                  minWidth="12rem"
+                  options={[
+                    { value: '', label: 'Todas las sucursales', isDefault: true, triggerLabel: 'Sucursal', icon: Building2 },
+                    ...branches.map(b => ({ value: b.id, label: b.nombre, icon: Building2 })),
+                  ]}
+                />
+              )}
+              {users.length > 0 && (
+                <DropdownSelect
+                  icon={User}
+                  value={userFilter}
+                  onChange={(v) => { setUserFilter(v); setPage(1); }}
+                  minWidth="12rem"
+                  options={[
+                    { value: '', label: 'Todos los usuarios', isDefault: true, triggerLabel: 'Usuario', icon: User },
+                    ...users.map(u => ({ value: u.id, label: u.nombre, icon: User })),
+                  ]}
+                />
+              )}
+            </div>
           </div>
+
+          {/* Panel filtros móvil */}
+          {showMobileFilters && (
+            <div className="md:hidden mt-3 pt-3 border-t border-gray-100 flex flex-col gap-2">
+              {branches.length > 1 && (
+                <DropdownSelect
+                  icon={Building2}
+                  value={branchFilter}
+                  onChange={(v) => { setBranchFilter(v); setPage(1); }}
+                  options={[
+                    { value: '', label: 'Todas las sucursales', isDefault: true, triggerLabel: 'Sucursal', icon: Building2 },
+                    ...branches.map(b => ({ value: b.id, label: b.nombre, icon: Building2 })),
+                  ]}
+                  onSelect={() => setShowMobileFilters(false)}
+                />
+              )}
+              {users.length > 0 && (
+                <DropdownSelect
+                  icon={User}
+                  value={userFilter}
+                  onChange={(v) => { setUserFilter(v); setPage(1); }}
+                  options={[
+                    { value: '', label: 'Todos los usuarios', isDefault: true, triggerLabel: 'Usuario', icon: User },
+                    ...users.map(u => ({ value: u.id, label: u.nombre, icon: User })),
+                  ]}
+                  onSelect={() => setShowMobileFilters(false)}
+                />
+              )}
+            </div>
+          )}
         </div>
       )}
 

@@ -23,6 +23,7 @@ import {
   XCircle,
   Upload,
   Printer,
+  MoreVertical,
 } from 'lucide-react';
 import Pagination from '../Pagination';
 import SortIcon from '../ui/SortIcon';
@@ -89,7 +90,7 @@ function NumericInput({ value, onCommit, ...props }) {
 // Foto traída del catálogo de PedidosYa (se guarda en el producto la primera vez que se ve, y se
 // refresca sola cada vez que cambia allá); si no hay foto o el módulo no está activo, cae al ícono
 // de categoría de siempre.
-function ProductAvatar({ imageUrl, CatIcon, pedidosyaActivo }) {
+function ProductAvatar({ imageUrl, CatIcon, pedidosyaActivo, onPreview }) {
   const [errored, setErrored] = useState(false);
 
   if (imageUrl && !errored) {
@@ -98,8 +99,9 @@ function ProductAvatar({ imageUrl, CatIcon, pedidosyaActivo }) {
         <img
           src={imageUrl}
           alt=""
-          className="w-9 h-9 rounded-full object-cover bg-gray-100"
+          className="w-9 h-9 rounded-full object-cover bg-gray-100 cursor-zoom-in"
           onError={() => setErrored(true)}
+          onClick={(e) => { e.stopPropagation(); onPreview(imageUrl); }}
         />
         {pedidosyaActivo !== undefined && (
           <img
@@ -115,6 +117,39 @@ function ProductAvatar({ imageUrl, CatIcon, pedidosyaActivo }) {
   return (
     <div className="w-9 h-9 rounded-full bg-gray-100 flex-shrink-0 flex items-center justify-center">
       <CatIcon className="w-4 h-4 text-gray-500" />
+    </div>
+  );
+}
+
+function ImagePreviewOverlay({ imageUrl, onClose }) {
+  useEffect(() => {
+    const handleKeyDown = (e) => { if (e.key === 'Escape') onClose(); };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [onClose]);
+
+  if (!imageUrl) return null;
+
+  return (
+    <div
+      className="fixed inset-0 z-[100] flex items-center justify-center bg-black/70 p-6"
+      onClick={onClose}
+    >
+      <div className="relative" onClick={(e) => e.stopPropagation()}>
+        <img
+          src={imageUrl}
+          alt=""
+          className="max-w-[90vw] max-h-[70vh] rounded-lg shadow-2xl object-contain block"
+        />
+        <button
+          type="button"
+          onClick={onClose}
+          className="absolute -top-3 -right-3 w-9 h-9 rounded-full bg-white text-gray-700 hover:bg-gray-100 shadow-md flex items-center justify-center transition-colors"
+          aria-label="Cerrar"
+        >
+          <X className="w-5 h-5" />
+        </button>
+      </div>
     </div>
   );
 }
@@ -261,6 +296,8 @@ const BranchManagementView = ({
   const [showMobileFilters, setShowMobileFilters] = React.useState(false);
   const [expandedRows, setExpandedRows] = React.useState(new Set());
   const [showBranchSwitcher, setShowBranchSwitcher] = React.useState(false);
+  const [previewImage, setPreviewImage] = React.useState(null);
+  const [showMobileMenu, setShowMobileMenu] = React.useState(false);
   const branchV = useFormValidation(BRANCH_RULES);
   const branchImportV = useFormValidation(BRANCH_IMPORT_RULES);
   const categoryFilterRef = useRef(null);
@@ -311,11 +348,11 @@ const BranchManagementView = ({
   // Branch detail view
   if (selectedBranch) {
     return (
-      <div className="p-6 flex flex-col h-full" onClick={() => { onSetShowExportMenu(false); setShowBranchSwitcher(false); }}>
+      <div className="p-6 flex flex-col h-full" onClick={() => { onSetShowExportMenu(false); setShowBranchSwitcher(false); setShowMobileMenu(false); }}>
         <div className="mb-6">
           {/* Fila título */}
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3 min-w-0">
+          <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+            <div className="flex items-start justify-between gap-3 min-w-0">
               {tieneMultiSucursal && (
                 <div className="hidden md:block">
                   <button onClick={onGoBack} className="btn btn-secondary">
@@ -364,9 +401,42 @@ const BranchManagementView = ({
                   )}
                 </div>
               </div>
+              {/* Importar y Exportar — mobile: un solo botón con todas las opciones */}
+              <div className="relative md:hidden flex-shrink-0" onClick={(e) => e.stopPropagation()}>
+                <button
+                  onClick={() => setShowMobileMenu(v => !v)}
+                  className="btn btn-secondary p-2"
+                >
+                  <MoreVertical className="w-5 h-5" />
+                </button>
+                {showMobileMenu && (
+                  <div className="absolute right-0 mt-1 w-56 bg-white border border-gray-200 rounded-lg shadow-lg z-20 py-1">
+                    <button
+                      onClick={() => { onSetBranchImportResult(null); onSetShowBranchImportModal(true); setShowMobileMenu(false); }}
+                      className="flex items-center gap-2 w-full px-4 py-2.5 text-sm hover:bg-gray-50 text-gray-700"
+                    >
+                      <Upload className="w-4 h-4" />Importar
+                    </button>
+                    <button
+                      onClick={() => { onExportBranch('csv'); setShowMobileMenu(false); }}
+                      disabled={exportingBranch}
+                      className="flex items-center gap-2 w-full px-4 py-2.5 text-sm hover:bg-gray-50 text-gray-700 disabled:opacity-50"
+                    >
+                      <FileText className="w-4 h-4 text-green-600" />Exportar CSV
+                    </button>
+                    <button
+                      onClick={() => { onExportBranch('xlsx'); setShowMobileMenu(false); }}
+                      disabled={exportingBranch}
+                      className="flex items-center gap-2 w-full px-4 py-2.5 text-sm hover:bg-gray-50 text-gray-700 disabled:opacity-50"
+                    >
+                      <FileText className="w-4 h-4 text-blue-600" />Exportar Excel (XLSX)
+                    </button>
+                  </div>
+                )}
+              </div>
             </div>
-            {/* Importar y Exportar — siempre visible, derecha */}
-            <div className="flex items-center gap-2 flex-shrink-0">
+            {/* Importar y Exportar — desktop: botones separados */}
+            <div className="hidden md:flex items-center gap-2 flex-shrink-0">
             <button
               onClick={() => { onSetBranchImportResult(null); onSetShowBranchImportModal(true); }}
               className="btn btn-secondary"
@@ -482,7 +552,7 @@ const BranchManagementView = ({
                       const CatIcon = getCategoryIcon(cat.nombre, cat.icono);
                       return (
                         <button key={cat.id} type="button" onClick={() => { setSelectedCategory(cat.id); setShowCategoryFilter(false); }}
-                          className={`w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-gray-50 ${selectedCategory === cat.id ? 'bg-blue-50 text-blue-700 font-medium' : 'text-gray-700'}`}>
+                          className={`w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-gray-50 ${selectedCategory === cat.id ? 'bg-[var(--primary-light)] text-[var(--primary)] font-medium' : 'text-gray-700'}`}>
                           <CatIcon className="h-4 w-4 flex-shrink-0" />{cat.nombre}
                         </button>
                       );
@@ -536,7 +606,7 @@ const BranchManagementView = ({
                       return (
                         <button key={cat.id} type="button"
                           onClick={() => { setSelectedCategory(cat.id); setShowCategoryFilter(false); setShowMobileFilters(false); }}
-                          className={`w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-gray-50 ${selectedCategory === cat.id ? 'bg-blue-50 text-blue-700 font-medium' : 'text-gray-700'}`}>
+                          className={`w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-gray-50 ${selectedCategory === cat.id ? 'bg-[var(--primary-light)] text-[var(--primary)] font-medium' : 'text-gray-700'}`}>
                           <CatIcon className="h-4 w-4 flex-shrink-0" />{cat.nombre}
                         </button>
                       );
@@ -729,6 +799,7 @@ const BranchManagementView = ({
                                 imageUrl={pedidosyaEnabled ? product.imagen_pedidosya : null}
                                 CatIcon={CatIcon}
                                 pedidosyaActivo={pedidosyaEnabled ? product.activo_pedidosya : undefined}
+                                onPreview={setPreviewImage}
                               />
                             );
                           })()}
@@ -1407,6 +1478,7 @@ const BranchManagementView = ({
         <LabelPrintModal productos={labelProductos} onClose={onCloseLabelPrint} skuEnabled={config?.sku_enabled ?? true} />
       )}
 
+      <ImagePreviewOverlay imageUrl={previewImage} onClose={() => setPreviewImage(null)} />
       </div>
     );
   }

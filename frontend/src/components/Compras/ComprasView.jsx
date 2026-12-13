@@ -16,7 +16,9 @@ import {
   Hash,
   GitBranch,
   ChevronDown,
-  Printer
+  Printer,
+  MoreVertical,
+  SlidersHorizontal
 } from 'lucide-react';
 import SortIcon from '../ui/SortIcon';
 import DatePickerInput from '../ui/DatePickerInput';
@@ -200,9 +202,11 @@ const ComprasView = ({
     next.has(id) ? next.delete(id) : next.add(id);
     return next;
   });
+  const [showMobileMenu, setShowMobileMenu] = useState(false);
+  const [showMobileFilters, setShowMobileFilters] = useState(false);
 
   return (
-    <div className="h-full flex flex-col">
+    <div className="h-full flex flex-col" onClick={() => setShowMobileMenu(false)}>
       {/* Tabs */}
       <div className="bg-white border-b border-gray-200 px-6">
         <div className="flex gap-0">
@@ -233,10 +237,60 @@ const ComprasView = ({
 
       <div className="p-6 flex-1 min-h-0 flex flex-col">
       {/* Header */}
-      <div className="flex flex-col md:flex-row md:justify-between md:items-center mb-6 gap-3">
-        <div>
-          <h1 className="text-3xl font-bold text-gray-900 mb-1">Compras</h1>
-          <p className="text-gray-600">Gestión de facturas de compra y proveedores</p>
+      <div className="mb-6">
+        {/* Mobile: título + menú desplegable */}
+        <div className="flex items-center justify-between md:hidden">
+          <div>
+            <h1 className="text-3xl font-bold text-gray-900">Compras</h1>
+          </div>
+          <div className="relative" onClick={(e) => e.stopPropagation()}>
+            <button
+              onClick={() => setShowMobileMenu(v => !v)}
+              className="btn btn-secondary p-2"
+            >
+              <MoreVertical className="w-5 h-5" />
+            </button>
+            {showMobileMenu && (
+              <div className="absolute right-0 mt-1 w-48 bg-white border border-gray-200 rounded-lg shadow-lg z-20 py-1">
+                {activeTab === 'facturas' ? (
+                  <button
+                    onClick={() => { openCompraModal(); setShowMobileMenu(false); }}
+                    className="flex items-center gap-2 w-full px-4 py-2.5 text-sm font-medium hover:bg-gray-50 text-green-700"
+                  >
+                    <Plus className="w-4 h-4" />Nueva Factura
+                  </button>
+                ) : (
+                  <button
+                    onClick={() => { openProveedorModal(); setShowMobileMenu(false); }}
+                    className="flex items-center gap-2 w-full px-4 py-2.5 text-sm font-medium hover:bg-gray-50 text-green-700"
+                  >
+                    <Plus className="w-4 h-4" />Nuevo Proveedor
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Desktop: layout original */}
+        <div className="hidden md:flex justify-between items-center">
+          <div>
+            <h1 className="text-3xl font-bold text-gray-900 mb-1">Compras</h1>
+            <p className="text-gray-600">Gestión de facturas de compra y proveedores</p>
+          </div>
+          <div>
+            {activeTab === 'facturas' ? (
+              <button onClick={() => openCompraModal()} className="btn btn-primary">
+                <Plus className="w-4 h-4" />
+                Nueva Factura
+              </button>
+            ) : (
+              <button onClick={() => openProveedorModal()} className="btn btn-primary">
+                <Plus className="w-4 h-4" />
+                Nuevo Proveedor
+              </button>
+            )}
+          </div>
         </div>
       </div>
 
@@ -244,14 +298,28 @@ const ComprasView = ({
       {activeTab === 'facturas' && (
         <div className="flex-1 min-h-0 flex flex-col">
           <div className="bg-white rounded-2xl shadow p-4 mb-6">
-            <div className="flex justify-start items-center gap-3 flex-wrap">
+            <div className="flex gap-3 items-center">
               <SearchInput
                 value={searchCompra}
                 onChange={setSearchCompra}
                 placeholder="Buscar por N° factura, proveedor o producto..."
-                wrapperClassName="w-1/3 min-w-[200px]"
+                wrapperClassName="flex-1 min-w-[150px]"
               />
-              <div className="flex items-center gap-2 flex-shrink-0 flex-wrap sm:flex-nowrap">
+
+              {/* Botón filtros — solo mobile */}
+              <button
+                type="button"
+                onClick={() => setShowMobileFilters(v => !v)}
+                className="md:!hidden btn btn-secondary relative flex-shrink-0"
+              >
+                <SlidersHorizontal className="w-4 h-4" />
+                {(dateFilter !== 'all' || customDateFrom || customDateTo) && (
+                  <span className="absolute -top-1 -right-1 w-2.5 h-2.5 bg-blue-500 rounded-full border-2 border-white" />
+                )}
+              </button>
+
+              {/* Filtros inline — solo desktop */}
+              <div className="hidden md:flex items-center gap-2 flex-shrink-0 flex-wrap sm:flex-nowrap">
                 <DropdownSelect
                   icon={Calendar}
                   value={dateFilter}
@@ -267,19 +335,42 @@ const ComprasView = ({
                   </>
                 )}
               </div>
-              <div className="flex items-center gap-2 flex-shrink-0 ml-auto">
+
+              {(searchCompra || dateFilter !== 'all' || customDateFrom || customDateTo) && (
+                <button onClick={onResetFilters} className="hidden md:flex btn btn-secondary btn-sm items-center gap-1.5 flex-shrink-0 ml-auto" title="Restablecer filtros">
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  Restablecer
+                </button>
+              )}
+            </div>
+
+            {/* Panel filtros móvil */}
+            {showMobileFilters && (
+              <div className="md:hidden mt-3 pt-3 border-t border-gray-100 flex flex-col gap-2">
+                <DropdownSelect
+                  icon={Calendar}
+                  value={dateFilter}
+                  onChange={onSetDateFilter}
+                  options={DATE_FILTER_OPTIONS}
+                  onSelect={() => setShowMobileFilters(false)}
+                />
+                {dateFilter === 'custom' && (
+                  <div className="flex gap-2">
+                    <DatePickerInput value={customDateFrom} onChange={onSetCustomDateFrom} style={{ width: '100%' }} />
+                    <DatePickerInput value={customDateTo} onChange={onSetCustomDateTo} style={{ width: '100%' }} />
+                  </div>
+                )}
                 {(searchCompra || dateFilter !== 'all' || customDateFrom || customDateTo) && (
-                  <button onClick={onResetFilters} className="btn btn-secondary btn-sm flex items-center gap-1.5" title="Restablecer filtros">
+                  <button
+                    onClick={() => { onResetFilters(); setShowMobileFilters(false); }}
+                    className="btn btn-secondary btn-sm flex items-center justify-center gap-1.5"
+                  >
                     <RotateCcw className="w-3.5 h-3.5" />
                     Restablecer
                   </button>
                 )}
-                <button onClick={() => openCompraModal()} className="btn btn-primary">
-                  <Plus className="w-4 h-4" />
-                  Nueva Factura
-                </button>
               </div>
-            </div>
+            )}
           </div>
 
           {loadingCompras ? (
@@ -403,17 +494,13 @@ const ComprasView = ({
       {activeTab === 'proveedores' && (
         <div className="flex-1 min-h-0 flex flex-col">
           <div className="bg-white rounded-2xl shadow p-4 mb-6">
-            <div className="flex justify-between items-center gap-3 flex-wrap">
+            <div className="flex items-center gap-3">
               <SearchInput
                 value={searchProveedor}
                 onChange={setSearchProveedor}
                 placeholder="Buscar proveedor o RUC/CUIT..."
-                wrapperClassName="flex-1 min-w-[200px]"
+                wrapperClassName="flex-1 min-w-[150px]"
               />
-              <button onClick={() => openProveedorModal()} className="btn btn-primary">
-                <Plus className="w-4 h-4" />
-                Nuevo Proveedor
-              </button>
             </div>
           </div>
 

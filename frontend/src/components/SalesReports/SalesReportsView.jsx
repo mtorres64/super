@@ -14,6 +14,8 @@ import {
   User,
   FileText,
   Store,
+  SlidersHorizontal,
+  MoreVertical,
 } from 'lucide-react';
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip,
@@ -114,6 +116,9 @@ const SalesReportsView = ({
   onSetSearchQuery,
 }) => {
   const [activeSubTab, setActiveSubTab] = useState('ventas');
+  const [showMobileFilters, setShowMobileFilters] = useState(false);
+  const [showMobileMenu, setShowMobileMenu] = useState(false);
+  const hasActiveFilters = userFilter !== 'all' || branchFilter !== 'all' || (showCanalFilter && canalFilter !== 'all') || dateFilter !== 'all' || customDateFrom || customDateTo;
 
   // Card "Total Pedidos Ya": igual que un modal con useModalClose, se queda montada durante la
   // animación de salida en vez de desaparecer de golpe apenas showCanalFilter pasa a false.
@@ -167,29 +172,68 @@ const SalesReportsView = ({
   }
 
   return (
-    <div className="p-6">
-      <div className="flex flex-col md:flex-row md:justify-between md:items-center mb-6 gap-3">
-        <div>
-          <h1 className="text-3xl font-bold text-gray-900 mb-2">Reportes de Ventas</h1>
-          <p className="text-gray-600">Análisis y estadísticas de ventas</p>
+    <div className="p-6" onClick={() => setShowMobileMenu(false)}>
+      <div className="mb-6">
+        {/* Mobile: título + menú desplegable */}
+        <div className="flex items-center justify-between md:hidden">
+          <div>
+            <h1 className="text-3xl font-bold text-gray-900">Reportes de Ventas</h1>
+            <p className="text-gray-600">Análisis y estadísticas de ventas</p>
+          </div>
+          <div className="relative flex-shrink-0" onClick={(e) => e.stopPropagation()}>
+            <button
+              onClick={() => setShowMobileMenu(v => !v)}
+              className="btn btn-secondary p-2"
+            >
+              <MoreVertical className="w-5 h-5" />
+            </button>
+            {showMobileMenu && (
+              <div className="absolute right-0 mt-1 w-56 bg-white border border-gray-200 rounded-lg shadow-lg z-20 py-1">
+                <button
+                  onClick={() => { onHandleExportPDF(); setShowMobileMenu(false); }}
+                  className="flex items-center gap-2 w-full px-4 py-2.5 text-sm hover:bg-gray-50 text-gray-700 disabled:opacity-50 disabled:cursor-not-allowed"
+                  disabled={totalCount === 0 || generatingPdf}
+                >
+                  <Printer className="w-4 h-4" />
+                  {generatingPdf ? 'Generando PDF...' : 'Descargar PDF'}
+                </button>
+                <button
+                  onClick={() => { onExportToXLSX(); setShowMobileMenu(false); }}
+                  className="flex items-center gap-2 w-full px-4 py-2.5 text-sm hover:bg-gray-50 text-gray-700 disabled:opacity-50 disabled:cursor-not-allowed"
+                  disabled={totalCount === 0}
+                >
+                  <Download className="w-4 h-4" />
+                  Exportar Excel
+                </button>
+              </div>
+            )}
+          </div>
         </div>
-        <div className="flex flex-wrap gap-2">
-          <button
-            onClick={onHandleExportPDF}
-            className="btn btn-secondary flex items-center gap-2"
-            disabled={totalCount === 0 || generatingPdf}
-          >
-            <Printer className="w-4 h-4" />
-            {generatingPdf ? 'Generando PDF...' : 'Descargar PDF'}
-          </button>
-          <button
-            onClick={onExportToXLSX}
-            className="btn btn-secondary"
-            disabled={totalCount === 0}
-          >
-            <Download className="w-4 h-4" />
-            Exportar Excel
-          </button>
+
+        {/* Desktop: layout original */}
+        <div className="hidden md:flex justify-between items-center">
+          <div>
+            <h1 className="text-3xl font-bold text-gray-900 mb-2">Reportes de Ventas</h1>
+            <p className="text-gray-600">Análisis y estadísticas de ventas</p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <button
+              onClick={onHandleExportPDF}
+              className="btn btn-secondary flex items-center gap-2"
+              disabled={totalCount === 0 || generatingPdf}
+            >
+              <Printer className="w-4 h-4" />
+              {generatingPdf ? 'Generando PDF...' : 'Descargar PDF'}
+            </button>
+            <button
+              onClick={onExportToXLSX}
+              className="btn btn-secondary"
+              disabled={totalCount === 0}
+            >
+              <Download className="w-4 h-4" />
+              Exportar Excel
+            </button>
+          </div>
         </div>
       </div>
 
@@ -201,87 +245,186 @@ const SalesReportsView = ({
             <span className="font-medium text-gray-700">Filtrar por:</span>
           </div>
 
-          {/* Filtro usuario */}
-          {fromCaja && !canFilterByUser ? (
-            <div className="flex items-center gap-2">
-              <User className="w-4 h-4 text-gray-400" />
-              <span className="form-select bg-gray-50 cursor-default text-gray-700">
-                {currentUser?.nombre || 'Mi usuario'}
-              </span>
-            </div>
-          ) : canFilterByUser && users.length > 0 && (
-            <DropdownSelect
-              icon={User}
-              value={userFilter}
-              onChange={onSetUserFilter}
-              minWidth="12rem"
-              options={[
-                { value: 'all', label: 'Todos los usuarios', isDefault: true, triggerLabel: 'Usuario', icon: User },
-                ...users.map(u => ({ value: u.id, label: u.nombre, icon: User })),
-              ]}
-            />
-          )}
-
-          {/* Filtro sucursal */}
-          {!canFilterByUser ? (
-            <div className="flex items-center gap-2">
-              <Building2 className="w-4 h-4 text-gray-400" />
-              <span className="form-select bg-gray-50 cursor-default text-gray-700">
-                {branchFilter && branchFilter !== 'all' ? (branches.find(b => b.id === branchFilter)?.nombre || 'Mi sucursal') : 'Sin sucursal'}
-              </span>
-            </div>
-          ) : (
-            <DropdownSelect
-              icon={Building2}
-              value={branchFilter}
-              onChange={onSetBranchFilter}
-              minWidth="12rem"
-              options={[
-                { value: 'all', label: 'Todas las sucursales', isDefault: true, triggerLabel: 'Sucursal', icon: Building2 },
-                { value: 'global', label: 'Sin sucursal', icon: Building2 },
-                ...branches.map(branch => ({ value: branch.id, label: branch.nombre, icon: Building2 })),
-              ]}
-            />
-          )}
-
-          {/* Filtro canal (Local/PedidosYa) — solo si el módulo está activo y la sucursal elegida
-              (o alguna, si está en "todas") tiene tienda PedidosYa propia configurada. Misma
-              animación de aparición/desaparición que el filtro "En catálogo" del Catálogo de
-              PedidosYa (max-width + opacity, no se desmonta ni empuja el layout de golpe). */}
-          <div
-            className={`transition-all duration-300 ease-in-out ${showCanalFilter ? 'max-w-[12rem] opacity-100 overflow-visible' : 'max-w-0 opacity-0 overflow-hidden'}`}
+          {/* Botón filtros — solo mobile */}
+          <button
+            type="button"
+            onClick={() => setShowMobileFilters(v => !v)}
+            className="md:!hidden btn btn-secondary relative flex-shrink-0 ml-auto"
           >
-            <DropdownSelect
-              icon={Store}
-              value={canalFilter}
-              onChange={onSetCanalFilter}
-              className="w-[12rem]"
-              options={CANAL_FILTER_OPTIONS}
-            />
-          </div>
+            <SlidersHorizontal className="w-4 h-4" />
+            {hasActiveFilters && (
+              <span className="absolute -top-1 -right-1 w-2.5 h-2.5 bg-blue-500 rounded-full border-2 border-white" />
+            )}
+          </button>
 
-          {/* Filtro fecha */}
-          <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
+          {/* Filtros inline — solo desktop */}
+          <div className="hidden md:flex items-center gap-4 flex-wrap flex-1">
+            {/* Filtro usuario */}
+            {fromCaja && !canFilterByUser ? (
+              <div className="flex items-center gap-2">
+                <User className="w-4 h-4 text-gray-400" />
+                <span className="form-select bg-gray-50 cursor-default text-gray-700">
+                  {currentUser?.nombre || 'Mi usuario'}
+                </span>
+              </div>
+            ) : canFilterByUser && users.length > 0 && (
+              <DropdownSelect
+                icon={User}
+                value={userFilter}
+                onChange={onSetUserFilter}
+                minWidth="12rem"
+                options={[
+                  { value: 'all', label: 'Todos los usuarios', isDefault: true, triggerLabel: 'Usuario', icon: User },
+                  ...users.map(u => ({ value: u.id, label: u.nombre, icon: User })),
+                ]}
+              />
+            )}
+
+            {/* Filtro sucursal */}
+            {!canFilterByUser ? (
+              <div className="flex items-center gap-2">
+                <Building2 className="w-4 h-4 text-gray-400" />
+                <span className="form-select bg-gray-50 cursor-default text-gray-700">
+                  {branchFilter && branchFilter !== 'all' ? (branches.find(b => b.id === branchFilter)?.nombre || 'Mi sucursal') : 'Sin sucursal'}
+                </span>
+              </div>
+            ) : (
+              <DropdownSelect
+                icon={Building2}
+                value={branchFilter}
+                onChange={onSetBranchFilter}
+                minWidth="12rem"
+                options={[
+                  { value: 'all', label: 'Todas las sucursales', isDefault: true, triggerLabel: 'Sucursal', icon: Building2 },
+                  { value: 'global', label: 'Sin sucursal', icon: Building2 },
+                  ...branches.map(branch => ({ value: branch.id, label: branch.nombre, icon: Building2 })),
+                ]}
+              />
+            )}
+
+            {/* Filtro canal (Local/PedidosYa) — solo si el módulo está activo y la sucursal elegida
+                (o alguna, si está en "todas") tiene tienda PedidosYa propia configurada. Misma
+                animación de aparición/desaparición que el filtro "En catálogo" del Catálogo de
+                PedidosYa (max-width + opacity, no se desmonta ni empuja el layout de golpe). */}
+            <div
+              className={`transition-all duration-300 ease-in-out ${showCanalFilter ? 'max-w-[12rem] opacity-100 overflow-visible' : 'max-w-0 opacity-0 overflow-hidden'}`}
+            >
+              <DropdownSelect
+                icon={Store}
+                value={canalFilter}
+                onChange={onSetCanalFilter}
+                className="w-[12rem]"
+                options={CANAL_FILTER_OPTIONS}
+              />
+            </div>
+
+            {/* Filtro fecha */}
+            <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
+              <DropdownSelect
+                icon={Calendar}
+                value={dateFilter}
+                onChange={onSetDateFilter}
+                options={DATE_FILTER_OPTIONS}
+                minWidth="13rem"
+                className="flex-shrink-0"
+              />
+              {dateFilter === 'custom' && (
+                <>
+                  <DatePickerInput value={customDateFrom} onChange={onSetCustomDateFrom} style={{ width: '9rem' }} />
+                  <DatePickerInput value={customDateTo} onChange={onSetCustomDateTo} style={{ width: '9rem' }} />
+                </>
+              )}
+            </div>
+            <button onClick={onResetFilters} className="btn btn-secondary btn-sm flex items-center gap-1.5 flex-shrink-0 ml-auto" title="Restablecer filtros">
+              <RotateCcw className="w-3.5 h-3.5" />
+              Restablecer
+            </button>
+          </div>
+        </div>
+
+        {/* Panel filtros móvil */}
+        {showMobileFilters && (
+          <div className="md:hidden mt-3 pt-3 border-t border-gray-100 flex flex-col gap-2">
+            {/* Filtro usuario */}
+            {fromCaja && !canFilterByUser ? (
+              <div className="flex items-center gap-2">
+                <User className="w-4 h-4 text-gray-400" />
+                <span className="form-select bg-gray-50 cursor-default text-gray-700">
+                  {currentUser?.nombre || 'Mi usuario'}
+                </span>
+              </div>
+            ) : canFilterByUser && users.length > 0 && (
+              <DropdownSelect
+                icon={User}
+                value={userFilter}
+                onChange={onSetUserFilter}
+                options={[
+                  { value: 'all', label: 'Todos los usuarios', isDefault: true, triggerLabel: 'Usuario', icon: User },
+                  ...users.map(u => ({ value: u.id, label: u.nombre, icon: User })),
+                ]}
+                onSelect={() => setShowMobileFilters(false)}
+              />
+            )}
+
+            {/* Filtro sucursal */}
+            {!canFilterByUser ? (
+              <div className="flex items-center gap-2">
+                <Building2 className="w-4 h-4 text-gray-400" />
+                <span className="form-select bg-gray-50 cursor-default text-gray-700">
+                  {branchFilter && branchFilter !== 'all' ? (branches.find(b => b.id === branchFilter)?.nombre || 'Mi sucursal') : 'Sin sucursal'}
+                </span>
+              </div>
+            ) : (
+              <DropdownSelect
+                icon={Building2}
+                value={branchFilter}
+                onChange={onSetBranchFilter}
+                options={[
+                  { value: 'all', label: 'Todas las sucursales', isDefault: true, triggerLabel: 'Sucursal', icon: Building2 },
+                  { value: 'global', label: 'Sin sucursal', icon: Building2 },
+                  ...branches.map(branch => ({ value: branch.id, label: branch.nombre, icon: Building2 })),
+                ]}
+                onSelect={() => setShowMobileFilters(false)}
+              />
+            )}
+
+            {/* Filtro canal */}
+            {showCanalFilter && (
+              <DropdownSelect
+                icon={Store}
+                value={canalFilter}
+                onChange={onSetCanalFilter}
+                options={CANAL_FILTER_OPTIONS}
+                onSelect={() => setShowMobileFilters(false)}
+              />
+            )}
+
+            {/* Filtro fecha */}
             <DropdownSelect
               icon={Calendar}
               value={dateFilter}
               onChange={onSetDateFilter}
               options={DATE_FILTER_OPTIONS}
-              minWidth="13rem"
-              className="flex-shrink-0"
+              onSelect={() => setShowMobileFilters(false)}
             />
             {dateFilter === 'custom' && (
-              <>
-                <DatePickerInput value={customDateFrom} onChange={onSetCustomDateFrom} style={{ width: '9rem' }} />
-                <DatePickerInput value={customDateTo} onChange={onSetCustomDateTo} style={{ width: '9rem' }} />
-              </>
+              <div className="flex gap-2">
+                <DatePickerInput value={customDateFrom} onChange={onSetCustomDateFrom} style={{ width: '100%' }} />
+                <DatePickerInput value={customDateTo} onChange={onSetCustomDateTo} style={{ width: '100%' }} />
+              </div>
+            )}
+
+            {hasActiveFilters && (
+              <button
+                onClick={() => { onResetFilters(); setShowMobileFilters(false); }}
+                className="btn btn-secondary btn-sm flex items-center justify-center gap-1.5"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                Restablecer
+              </button>
             )}
           </div>
-          <button onClick={onResetFilters} className="btn btn-secondary btn-sm flex items-center gap-1.5 flex-shrink-0 ml-auto" title="Restablecer filtros">
-            <RotateCcw className="w-3.5 h-3.5" />
-            Restablecer
-          </button>
-        </div>
+        )}
       </div>
 
       {/* Tarjetas de estadísticas */}
@@ -442,8 +585,8 @@ const SalesReportsView = ({
             <div className="spinner w-8 h-8"></div>
           </div>
         )}
-        <div className="flex justify-between items-center p-4 border-b border-gray-200">
-          <div className="flex items-center gap-1 bg-gray-100 rounded-lg p-1">
+        <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3 p-4 border-b border-gray-200">
+          <div className="flex items-center gap-1 bg-gray-100 rounded-lg p-1 overflow-x-auto">
             <button
               onClick={() => setActiveSubTab('ventas')}
               className={`px-3 py-1.5 text-sm font-medium rounded-md transition-colors ${
@@ -474,14 +617,16 @@ const SalesReportsView = ({
               value={searchQuery}
               onChange={onSetSearchQuery}
               placeholder="Factura o producto..."
-              inputClassName="pl-9 py-1.5 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 w-80"
+              wrapperClassName="w-full sm:w-80"
+              inputClassName="pl-9 py-1.5 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 w-full"
             />
           ) : (
             <SearchInput
               value={creditNotesSearch}
               onChange={setCreditNotesSearch}
               placeholder="N° nota, factura o motivo..."
-              inputClassName="pl-9 py-1.5 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 w-80"
+              wrapperClassName="w-full sm:w-80"
+              inputClassName="pl-9 py-1.5 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 w-full"
             />
           )}
         </div>

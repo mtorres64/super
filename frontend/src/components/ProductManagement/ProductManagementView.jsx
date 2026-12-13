@@ -43,7 +43,7 @@ const ESTADO_OPTIONS = [
 // Foto traída del catálogo de PedidosYa (se guarda en el producto la primera vez que se ve, y se
 // refresca sola cada vez que cambia allá); si no hay foto o el módulo no está activo, cae al ícono
 // de categoría de siempre.
-function ProductAvatar({ imageUrl, CatIcon, showPedidosyaBadge }) {
+function ProductAvatar({ imageUrl, CatIcon, showPedidosyaBadge, onPreview }) {
   const [errored, setErrored] = useState(false);
 
   if (imageUrl && !errored) {
@@ -52,8 +52,9 @@ function ProductAvatar({ imageUrl, CatIcon, showPedidosyaBadge }) {
         <img
           src={imageUrl}
           alt=""
-          className="w-9 h-9 rounded-full object-cover bg-gray-100"
+          className="w-9 h-9 rounded-full object-cover bg-gray-100 cursor-zoom-in"
           onError={() => setErrored(true)}
+          onClick={(e) => { e.stopPropagation(); onPreview(imageUrl); }}
         />
         {showPedidosyaBadge && (
           <img
@@ -69,6 +70,39 @@ function ProductAvatar({ imageUrl, CatIcon, showPedidosyaBadge }) {
   return (
     <div className="w-9 h-9 rounded-full bg-gray-100 flex-shrink-0 flex items-center justify-center">
       <CatIcon className="w-4 h-4 text-gray-500" />
+    </div>
+  );
+}
+
+function ImagePreviewOverlay({ imageUrl, onClose }) {
+  useEffect(() => {
+    const handleKeyDown = (e) => { if (e.key === 'Escape') onClose(); };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [onClose]);
+
+  if (!imageUrl) return null;
+
+  return (
+    <div
+      className="fixed inset-0 z-[100] flex items-center justify-center bg-black/70 p-6"
+      onClick={onClose}
+    >
+      <div className="relative" onClick={(e) => e.stopPropagation()}>
+        <img
+          src={imageUrl}
+          alt=""
+          className="max-w-[90vw] max-h-[70vh] rounded-lg shadow-2xl object-contain block"
+        />
+        <button
+          type="button"
+          onClick={onClose}
+          className="absolute -top-3 -right-3 w-9 h-9 rounded-full bg-white text-gray-700 hover:bg-gray-100 shadow-md flex items-center justify-center transition-colors"
+          aria-label="Cerrar"
+        >
+          <X className="w-5 h-5" />
+        </button>
+      </div>
     </div>
   );
 }
@@ -200,6 +234,7 @@ const ProductManagementView = ({
   const [showMobileFilters, setShowMobileFilters] = useState(false);
   const [showMobileMenu, setShowMobileMenu] = useState(false);
   const [expandedRows, setExpandedRows] = useState(new Set());
+  const [previewImage, setPreviewImage] = useState(null);
   const productV = useFormValidation(PRODUCT_RULES);
   const importV = useFormValidation(IMPORT_RULES);
   const updateCatV = useFormValidation(CATEGORY_RULES);
@@ -297,15 +332,13 @@ const ProductManagementView = ({
                 </button>
                 <button
                   onClick={() => { setShowImportModal(true); setShowMobileMenu(false); }}
-                  className="flex items-center gap-2 w-full px-4 py-2.5 text-sm hover:bg-gray-50"
-                  style={{ color: 'var(--secondary-text)' }}
+                  className="flex items-center gap-2 w-full px-4 py-2.5 text-sm hover:bg-gray-50 text-gray-700"
                 >
                   <Upload className="w-4 h-4" />Importar
                 </button>
                 <button
                   onClick={() => { setShowCategoryModal(true); setShowMobileMenu(false); }}
-                  className="flex items-center gap-2 w-full px-4 py-2.5 text-sm hover:bg-gray-50"
-                  style={{ color: 'var(--tertiary-text)' }}
+                  className="flex items-center gap-2 w-full px-4 py-2.5 text-sm hover:bg-gray-50 text-gray-700"
                 >
                   <Tag className="w-4 h-4" />Categorías
                 </button>
@@ -413,7 +446,7 @@ const ProductManagementView = ({
                     const CatIcon = getCategoryIcon(cat.nombre, cat.icono);
                     return (
                       <button key={cat.id} type="button" onClick={() => { setSelectedCategory(cat.id); setShowCategoryFilter(false); }}
-                        className={`w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-gray-50 ${selectedCategory === cat.id ? 'bg-blue-50 text-blue-700 font-medium' : 'text-gray-700'}`}>
+                        className={`w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-gray-50 ${selectedCategory === cat.id ? 'bg-[var(--primary-light)] text-[var(--primary)] font-medium' : 'text-gray-700'}`}>
                         <CatIcon className="h-4 w-4 flex-shrink-0" />{cat.nombre}
                       </button>
                     );
@@ -470,7 +503,7 @@ const ProductManagementView = ({
                     const CatIcon = getCategoryIcon(cat.nombre, cat.icono);
                     return (
                       <button key={cat.id} type="button" onClick={() => { setSelectedCategory(cat.id); setShowCategoryFilter(false); setShowMobileFilters(false); }}
-                        className={`w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-gray-50 ${selectedCategory === cat.id ? 'bg-blue-50 text-blue-700 font-medium' : 'text-gray-700'}`}>
+                        className={`w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-gray-50 ${selectedCategory === cat.id ? 'bg-[var(--primary-light)] text-[var(--primary)] font-medium' : 'text-gray-700'}`}>
                         <CatIcon className="h-4 w-4 flex-shrink-0" />{cat.nombre}
                       </button>
                     );
@@ -635,6 +668,7 @@ const ProductManagementView = ({
                           imageUrl={pedidosyaEnabled ? product.imagen_pedidosya : null}
                           CatIcon={CatIcon}
                           showPedidosyaBadge={pedidosyaEnabled}
+                          onPreview={setPreviewImage}
                         />
                       );
                     })()}
@@ -1533,6 +1567,8 @@ const ProductManagementView = ({
       {labelProductos && (
         <LabelPrintModal productos={labelProductos} onClose={onCloseLabelPrint} skuEnabled={config?.sku_enabled ?? true} />
       )}
+
+      <ImagePreviewOverlay imageUrl={previewImage} onClose={() => setPreviewImage(null)} />
     </div>
   );
 };

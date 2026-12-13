@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import DatePickerInput from '../ui/DatePickerInput';
 import {
   Calendar,
@@ -13,6 +13,8 @@ import {
   Building2,
   RotateCcw,
   TrendingUp,
+  MoreVertical,
+  SlidersHorizontal,
 } from 'lucide-react';
 import SortIcon from '../ui/SortIcon';
 import PaginationView from '../Pagination/PaginationView';
@@ -73,30 +75,73 @@ const ProductsSoldReportView = ({
   movimientosClosing,
   onCloseMovimientos,
 }) => {
+  const [showMobileMenu, setShowMobileMenu] = useState(false);
+  const [showMobileFilters, setShowMobileFilters] = useState(false);
+  const hasActiveFilters = dateFilter !== 'all' || customDateFrom || customDateTo || branchFilter !== 'all' || categoriaFilter !== 'all' || productoFilter !== 'all';
+
   return (
-    <div className="p-6">
-      <div className="flex flex-col md:flex-row md:justify-between md:items-center mb-6 gap-3">
-        <div>
-          <h1 className="text-3xl font-bold text-gray-900 mb-2">Productos Vendidos</h1>
-          <p className="text-gray-600">Cantidad de unidades vendidas por producto en el período</p>
+    <div className="p-6" onClick={() => setShowMobileMenu(false)}>
+      <div className="mb-6">
+        {/* Mobile: título + menú desplegable */}
+        <div className="flex items-center justify-between md:hidden">
+          <div>
+            <h1 className="text-3xl font-bold text-gray-900">Productos Vendidos</h1>
+            <p className="text-gray-600">Cantidad de unidades vendidas por producto en el período</p>
+          </div>
+          <div className="relative flex-shrink-0" onClick={(e) => e.stopPropagation()}>
+            <button
+              onClick={() => setShowMobileMenu(v => !v)}
+              className="btn btn-secondary p-2"
+            >
+              <MoreVertical className="w-5 h-5" />
+            </button>
+            {showMobileMenu && (
+              <div className="absolute right-0 mt-1 w-56 bg-white border border-gray-200 rounded-lg shadow-lg z-20 py-1">
+                <button
+                  onClick={() => { handleExportPDF(); setShowMobileMenu(false); }}
+                  className="flex items-center gap-2 w-full px-4 py-2.5 text-sm hover:bg-gray-50 text-gray-700 disabled:opacity-50 disabled:cursor-not-allowed"
+                  disabled={sortedItems.length === 0 || generatingPdf}
+                >
+                  <Printer className="w-4 h-4" />
+                  {generatingPdf ? 'Generando PDF...' : 'Descargar PDF'}
+                </button>
+                <button
+                  onClick={() => { exportToXLSX(); setShowMobileMenu(false); }}
+                  className="flex items-center gap-2 w-full px-4 py-2.5 text-sm hover:bg-gray-50 text-gray-700 disabled:opacity-50 disabled:cursor-not-allowed"
+                  disabled={sortedItems.length === 0}
+                >
+                  <Download className="w-4 h-4" />
+                  Exportar Excel
+                </button>
+              </div>
+            )}
+          </div>
         </div>
-        <div className="flex flex-wrap gap-2">
-          <button
-            onClick={handleExportPDF}
-            className="btn btn-secondary flex items-center gap-2"
-            disabled={sortedItems.length === 0 || generatingPdf}
-          >
-            <Printer className="w-4 h-4" />
-            {generatingPdf ? 'Generando PDF...' : 'Descargar PDF'}
-          </button>
-          <button
-            onClick={exportToXLSX}
-            className="btn btn-secondary flex items-center gap-2"
-            disabled={sortedItems.length === 0}
-          >
-            <Download className="w-4 h-4" />
-            Exportar Excel
-          </button>
+
+        {/* Desktop: layout original */}
+        <div className="hidden md:flex justify-between items-center">
+          <div>
+            <h1 className="text-3xl font-bold text-gray-900 mb-2">Productos Vendidos</h1>
+            <p className="text-gray-600">Cantidad de unidades vendidas por producto en el período</p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <button
+              onClick={handleExportPDF}
+              className="btn btn-secondary flex items-center gap-2"
+              disabled={sortedItems.length === 0 || generatingPdf}
+            >
+              <Printer className="w-4 h-4" />
+              {generatingPdf ? 'Generando PDF...' : 'Descargar PDF'}
+            </button>
+            <button
+              onClick={exportToXLSX}
+              className="btn btn-secondary flex items-center gap-2"
+              disabled={sortedItems.length === 0}
+            >
+              <Download className="w-4 h-4" />
+              Exportar Excel
+            </button>
+          </div>
         </div>
       </div>
 
@@ -108,68 +153,153 @@ const ProductsSoldReportView = ({
             <span className="font-medium text-gray-700">Filtrar por:</span>
           </div>
 
-          {/* Período */}
-          <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
+          {/* Botón filtros — solo mobile */}
+          <button
+            type="button"
+            onClick={() => setShowMobileFilters(v => !v)}
+            className="md:!hidden btn btn-secondary relative flex-shrink-0 ml-auto"
+          >
+            <SlidersHorizontal className="w-4 h-4" />
+            {hasActiveFilters && (
+              <span className="absolute -top-1 -right-1 w-2.5 h-2.5 bg-blue-500 rounded-full border-2 border-white" />
+            )}
+          </button>
+
+          {/* Filtros inline — solo desktop */}
+          <div className="hidden md:flex items-center gap-4 flex-wrap flex-1">
+            {/* Período */}
+            <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
+              <DropdownSelect
+                icon={Calendar}
+                value={dateFilter}
+                onChange={setDateFilter}
+                options={DATE_FILTER_OPTIONS}
+                minWidth="13rem"
+                className="flex-shrink-0"
+              />
+              {dateFilter === 'custom' && (
+                <>
+                  <DatePickerInput value={customDateFrom} onChange={setCustomDateFrom} style={{ width: '9rem' }} />
+                  <DatePickerInput value={customDateTo} onChange={setCustomDateTo} style={{ width: '9rem' }} />
+                </>
+              )}
+            </div>
+
+            {/* Sucursal */}
+            {branches.length > 1 && (
+              <DropdownSelect
+                icon={Building2}
+                value={branchFilter}
+                onChange={setBranchFilter}
+                minWidth="12rem"
+                options={[
+                  { value: 'all', label: 'Todas las sucursales', isDefault: true, triggerLabel: 'Sucursal', icon: Building2 },
+                  ...branches.map(b => ({ value: b.id, label: b.nombre, icon: Building2 })),
+                ]}
+              />
+            )}
+
+            {/* Categoría */}
+            <DropdownSelect
+              icon={Tag}
+              value={categoriaFilter}
+              onChange={setCategoriaFilter}
+              minWidth="16rem"
+              options={[
+                { value: 'all', label: 'Todas las categorías', isDefault: true, triggerLabel: 'Categoría', icon: Tag },
+                ...categorias.map(c => ({ value: c.id, label: c.nombre, icon: Tag })),
+              ]}
+            />
+
+            {/* Producto */}
+            <AutocompleteSelect
+              icon={Package}
+              wrapperClassName="flex-shrink-0"
+              style={{ width: '30rem' }}
+              inputClassName="form-select"
+              options={productosParaFiltro.map(p => p.nombre)}
+              value={selectedProductoNombre || ''}
+              onSelect={(label) => setProductoFilter(label.toLowerCase())}
+              onClear={() => setProductoFilter('all')}
+              placeholder="Todos los productos"
+              historyKey="productos_vendidos_producto"
+            />
+            <button onClick={onResetFilters} className="btn btn-secondary btn-sm flex items-center gap-1.5 flex-shrink-0 ml-auto" title="Restablecer filtros">
+              <RotateCcw className="w-3.5 h-3.5" />
+              Restablecer
+            </button>
+          </div>
+        </div>
+
+        {/* Panel filtros móvil */}
+        {showMobileFilters && (
+          <div className="md:hidden mt-3 pt-3 border-t border-gray-100 flex flex-col gap-2">
+            {/* Período */}
             <DropdownSelect
               icon={Calendar}
               value={dateFilter}
               onChange={setDateFilter}
               options={DATE_FILTER_OPTIONS}
-              minWidth="13rem"
-              className="flex-shrink-0"
+              onSelect={() => setShowMobileFilters(false)}
             />
             {dateFilter === 'custom' && (
-              <>
-                <DatePickerInput value={customDateFrom} onChange={setCustomDateFrom} style={{ width: '9rem' }} />
-                <DatePickerInput value={customDateTo} onChange={setCustomDateTo} style={{ width: '9rem' }} />
-              </>
+              <div className="flex gap-2">
+                <DatePickerInput value={customDateFrom} onChange={setCustomDateFrom} style={{ width: '100%' }} />
+                <DatePickerInput value={customDateTo} onChange={setCustomDateTo} style={{ width: '100%' }} />
+              </div>
+            )}
+
+            {/* Sucursal */}
+            {branches.length > 1 && (
+              <DropdownSelect
+                icon={Building2}
+                value={branchFilter}
+                onChange={setBranchFilter}
+                options={[
+                  { value: 'all', label: 'Todas las sucursales', isDefault: true, triggerLabel: 'Sucursal', icon: Building2 },
+                  ...branches.map(b => ({ value: b.id, label: b.nombre, icon: Building2 })),
+                ]}
+                onSelect={() => setShowMobileFilters(false)}
+              />
+            )}
+
+            {/* Categoría */}
+            <DropdownSelect
+              icon={Tag}
+              value={categoriaFilter}
+              onChange={setCategoriaFilter}
+              options={[
+                { value: 'all', label: 'Todas las categorías', isDefault: true, triggerLabel: 'Categoría', icon: Tag },
+                ...categorias.map(c => ({ value: c.id, label: c.nombre, icon: Tag })),
+              ]}
+              onSelect={() => setShowMobileFilters(false)}
+            />
+
+            {/* Producto */}
+            <AutocompleteSelect
+              icon={Package}
+              wrapperClassName="w-full"
+              style={{ width: '100%' }}
+              inputClassName="form-input"
+              options={productosParaFiltro.map(p => p.nombre)}
+              value={selectedProductoNombre || ''}
+              onSelect={(label) => { setProductoFilter(label.toLowerCase()); setShowMobileFilters(false); }}
+              onClear={() => setProductoFilter('all')}
+              placeholder="Todos los productos"
+              historyKey="productos_vendidos_producto"
+            />
+
+            {hasActiveFilters && (
+              <button
+                onClick={() => { onResetFilters(); setShowMobileFilters(false); }}
+                className="btn btn-secondary btn-sm flex items-center justify-center gap-1.5"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                Restablecer
+              </button>
             )}
           </div>
-
-          {/* Sucursal */}
-          {branches.length > 1 && (
-            <DropdownSelect
-              icon={Building2}
-              value={branchFilter}
-              onChange={setBranchFilter}
-              minWidth="12rem"
-              options={[
-                { value: 'all', label: 'Todas las sucursales', isDefault: true, triggerLabel: 'Sucursal', icon: Building2 },
-                ...branches.map(b => ({ value: b.id, label: b.nombre, icon: Building2 })),
-              ]}
-            />
-          )}
-
-          {/* Categoría */}
-          <DropdownSelect
-            icon={Tag}
-            value={categoriaFilter}
-            onChange={setCategoriaFilter}
-            minWidth="16rem"
-            options={[
-              { value: 'all', label: 'Todas las categorías', isDefault: true, triggerLabel: 'Categoría', icon: Tag },
-              ...categorias.map(c => ({ value: c.id, label: c.nombre, icon: Tag })),
-            ]}
-          />
-
-          {/* Producto */}
-          <AutocompleteSelect
-            icon={Package}
-            wrapperClassName="flex-shrink-0"
-            style={{ width: '30rem' }}
-            inputClassName="form-select"
-            options={productosParaFiltro.map(p => p.nombre)}
-            value={selectedProductoNombre || ''}
-            onSelect={(label) => setProductoFilter(label.toLowerCase())}
-            onClear={() => setProductoFilter('all')}
-            placeholder="Todos los productos"
-            historyKey="productos_vendidos_producto"
-          />
-          <button onClick={onResetFilters} className="btn btn-secondary btn-sm flex items-center gap-1.5 flex-shrink-0 ml-auto" title="Restablecer filtros">
-            <RotateCcw className="w-3.5 h-3.5" />
-            Restablecer
-          </button>
-        </div>
+        )}
       </div>
 
       {/* KPIs */}

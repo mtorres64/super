@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Scale, TrendingUp, TrendingDown, Wallet, Calendar, RotateCcw, Building2 } from 'lucide-react';
+import { Scale, TrendingUp, TrendingDown, Wallet, Calendar, RotateCcw, Building2, SlidersHorizontal, Filter } from 'lucide-react';
 import DatePickerInput from '../ui/DatePickerInput';
 import DropdownSelect from '../ui/DropdownSelect';
 
@@ -75,6 +75,9 @@ const IncomeExpenseReportView = ({
     });
   }, []);
 
+  const [showMobileFilters, setShowMobileFilters] = useState(false);
+  const hasActiveFilters = dateFilter !== 'month' || branchFilter !== 'all' || customDateFrom || customDateTo;
+
   const tickFormatter = (v) => {
     if (v === 0) return '$0';
     if (Math.abs(v) >= 1_000_000) return `$${(v / 1_000_000).toFixed(1)}M`;
@@ -97,44 +100,106 @@ const IncomeExpenseReportView = ({
 
       {/* Filtros */}
       <div className="bg-white rounded-2xl shadow p-4 mb-6">
-        <div className="flex flex-wrap gap-3 items-end">
-          <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
+        <div className="flex items-center gap-4 flex-wrap">
+          <div className="flex items-center gap-2">
+            <Filter className="w-4 h-4 text-gray-500" />
+            <span className="font-medium text-gray-700">Filtrar por:</span>
+          </div>
+
+          {/* Botón filtros — solo mobile */}
+          <button
+            type="button"
+            onClick={() => setShowMobileFilters(v => !v)}
+            className="md:!hidden btn btn-secondary relative flex-shrink-0 ml-auto"
+          >
+            <SlidersHorizontal className="w-4 h-4" />
+            {hasActiveFilters && (
+              <span className="absolute -top-1 -right-1 w-2.5 h-2.5 bg-blue-500 rounded-full border-2 border-white" />
+            )}
+          </button>
+
+          {/* Filtros inline — solo desktop */}
+          <div className="hidden md:flex flex-wrap gap-3 items-end flex-1">
+            <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
+              <DropdownSelect
+                icon={Calendar}
+                value={dateFilter}
+                onChange={setDateFilter}
+                options={DATE_FILTER_OPTIONS}
+                minWidth="13rem"
+                className="flex-shrink-0"
+              />
+              {dateFilter === 'custom' && (
+                <>
+                  <DatePickerInput value={customDateFrom} onChange={setCustomDateFrom} style={{ width: '9rem' }} />
+                  <DatePickerInput value={customDateTo} onChange={setCustomDateTo} style={{ width: '9rem' }} />
+                </>
+              )}
+            </div>
+
+            {branches.length > 0 && (
+              <div>
+                <label className="form-label mb-1">Sucursal</label>
+                <DropdownSelect
+                  icon={Building2}
+                  value={branchFilter}
+                  onChange={setBranchFilter}
+                  minWidth="11rem"
+                  options={[
+                    { value: 'all', label: 'Todas', isDefault: true, triggerLabel: 'Sucursal', icon: Building2 },
+                    ...branches.filter(b => b.activo).map(b => ({ value: b.id, label: b.nombre, icon: Building2 })),
+                  ]}
+                />
+              </div>
+            )}
+            <button onClick={onResetFilters} className="btn btn-secondary btn-sm flex items-center gap-1.5 flex-shrink-0 ml-auto" title="Restablecer filtros">
+              <RotateCcw className="w-3.5 h-3.5" />
+              Restablecer
+            </button>
+          </div>
+        </div>
+
+        {/* Panel filtros móvil */}
+        {showMobileFilters && (
+          <div className="md:hidden mt-3 pt-3 border-t border-gray-100 flex flex-col gap-2">
             <DropdownSelect
               icon={Calendar}
               value={dateFilter}
               onChange={setDateFilter}
               options={DATE_FILTER_OPTIONS}
-              minWidth="13rem"
-              className="flex-shrink-0"
+              onSelect={() => setShowMobileFilters(false)}
             />
             {dateFilter === 'custom' && (
-              <>
-                <DatePickerInput value={customDateFrom} onChange={setCustomDateFrom} style={{ width: '9rem' }} />
-                <DatePickerInput value={customDateTo} onChange={setCustomDateTo} style={{ width: '9rem' }} />
-              </>
+              <div className="flex gap-2">
+                <DatePickerInput value={customDateFrom} onChange={setCustomDateFrom} style={{ width: '100%' }} />
+                <DatePickerInput value={customDateTo} onChange={setCustomDateTo} style={{ width: '100%' }} />
+              </div>
             )}
-          </div>
 
-          {branches.length > 0 && (
-            <div>
-              <label className="form-label mb-1">Sucursal</label>
+            {branches.length > 0 && (
               <DropdownSelect
                 icon={Building2}
                 value={branchFilter}
                 onChange={setBranchFilter}
-                minWidth="11rem"
                 options={[
                   { value: 'all', label: 'Todas', isDefault: true, triggerLabel: 'Sucursal', icon: Building2 },
                   ...branches.filter(b => b.activo).map(b => ({ value: b.id, label: b.nombre, icon: Building2 })),
                 ]}
+                onSelect={() => setShowMobileFilters(false)}
               />
-            </div>
-          )}
-          <button onClick={onResetFilters} className="btn btn-secondary btn-sm flex items-center gap-1.5 flex-shrink-0 ml-auto" title="Restablecer filtros">
-            <RotateCcw className="w-3.5 h-3.5" />
-            Restablecer
-          </button>
-        </div>
+            )}
+
+            {hasActiveFilters && (
+              <button
+                onClick={() => { onResetFilters(); setShowMobileFilters(false); }}
+                className="btn btn-secondary btn-sm flex items-center justify-center gap-1.5"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                Restablecer
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       {loading ? (

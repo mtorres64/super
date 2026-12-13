@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
-import { Package, CheckCircle2, XCircle, AlertTriangle, Layers, Tag, CircleDot, SlidersHorizontal, X, Building2, ChevronDown, Percent, Trash2, UploadCloud, FlaskConical, Download, FileText } from 'lucide-react';
+import { Package, CheckCircle2, XCircle, AlertTriangle, Layers, Tag, CircleDot, SlidersHorizontal, X, Building2, ChevronDown, Percent, Trash2, UploadCloud, FlaskConical, Download, FileText, MoreVertical } from 'lucide-react';
 import SearchInput from '../ui/SearchInput';
 import Pagination from '../Pagination';
 import SortIcon from '../ui/SortIcon';
@@ -88,7 +89,7 @@ function MargenPedidosYaInput({ value, disabled, onCommit }) {
   );
 }
 
-function ProductAvatar({ imageUrl, CatIcon }) {
+function ProductAvatar({ imageUrl, CatIcon, onPreview }) {
   const [errored, setErrored] = useState(false);
 
   if (imageUrl && !errored) {
@@ -96,14 +97,48 @@ function ProductAvatar({ imageUrl, CatIcon }) {
       <img
         src={imageUrl}
         alt=""
-        className="w-9 h-9 rounded-full object-cover flex-shrink-0 bg-gray-100"
+        className="w-9 h-9 rounded-full object-cover flex-shrink-0 bg-gray-100 cursor-zoom-in"
         onError={() => setErrored(true)}
+        onClick={() => onPreview(imageUrl)}
       />
     );
   }
   return (
     <div className="w-9 h-9 rounded-full bg-gray-100 flex-shrink-0 flex items-center justify-center">
       <CatIcon className="w-4 h-4 text-gray-500" />
+    </div>
+  );
+}
+
+function ImagePreviewOverlay({ imageUrl, onClose }) {
+  useEffect(() => {
+    const handleKeyDown = (e) => { if (e.key === 'Escape') onClose(); };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [onClose]);
+
+  if (!imageUrl) return null;
+
+  return (
+    <div
+      className="fixed inset-0 z-[100] flex items-center justify-center bg-black/70 p-6"
+      onClick={onClose}
+    >
+      <div className="relative" onClick={(e) => e.stopPropagation()}>
+        <img
+          src={imageUrl}
+          alt=""
+          className="max-w-[90vw] max-h-[70vh] rounded-lg shadow-2xl object-contain block"
+        />
+        <button
+          type="button"
+          onClick={onClose}
+          className="absolute -top-3 -right-3 w-9 h-9 rounded-full bg-white text-gray-700 hover:bg-gray-100 shadow-md flex items-center justify-center transition-colors"
+          aria-label="Cerrar"
+        >
+          <X className="w-5 h-5" />
+        </button>
+      </div>
     </div>
   );
 }
@@ -126,12 +161,20 @@ const EN_CATALOGO_OPTIONS = [
   { value: 'no', label: 'No en catálogo', icon: XCircle },
 ];
 
+const ALERTA_OPTIONS = [
+  { value: '', isDefault: true, label: 'Sin filtrar', triggerLabel: 'Alertas', icon: AlertTriangle },
+  { value: 'cualquiera', label: 'Con alguna alerta', icon: AlertTriangle },
+  { value: 'precio', label: 'Precio desactualizado', icon: AlertTriangle },
+  { value: 'margen', label: 'Margen desactualizado', icon: AlertTriangle },
+];
+
 const PedidosYaView = ({
   configInfo, appConfig,
   selectedBranchId, setSelectedBranchId,
   productos, sortConfig, requestSort, loadingProductos, productosError, prefetchingNext,
   search, setSearch, selectedCategory, setSelectedCategory, selectedKind, setSelectedKind, selectedEstado, setSelectedEstado,
   selectedEnCatalogo, setSelectedEnCatalogo,
+  selectedAlerta, setSelectedAlerta,
   page, setPage, totalPages, total, perPage,
   togglingId, onToggleProducto, updatingPrecioId, onUpdatePrecioPedidosYa, categories,
   updatingPrecioAltaId, onUpdatePrecioAlta, onUpdateMargen,
@@ -148,21 +191,42 @@ const PedidosYaView = ({
   const [categoryQuery, setCategoryQuery] = useState('');
   const [showMobileFilters, setShowMobileFilters] = useState(false);
   const [showBranchSwitcher, setShowBranchSwitcher] = useState(false);
-  const [showExportMenu, setShowExportMenu] = useState(false);
+  const [branchSwitcherPos, setBranchSwitcherPos] = useState(null);
+  const [showExportMenuDesktop, setShowExportMenuDesktop] = useState(false);
+  const [showExportMenuMobile, setShowExportMenuMobile] = useState(false);
+  const [exportMenuPos, setExportMenuPos] = useState(null);
+  const [previewImage, setPreviewImage] = useState(null);
+  const [expandedRows, setExpandedRows] = useState(new Set());
   const categoryFilterRef = useRef(null);
   const branchSwitcherRef = useRef(null);
   const exportMenuRef = useRef(null);
+  const exportMenuRefMobile = useRef(null);
 
   useEffect(() => {
     const handleClickOutside = (e) => {
       if (categoryFilterRef.current && !categoryFilterRef.current.contains(e.target)) {
         setShowCategoryFilter(false);
       }
-      if (branchSwitcherRef.current && !branchSwitcherRef.current.contains(e.target)) {
+      if (
+        branchSwitcherRef.current &&
+        !branchSwitcherRef.current.contains(e.target) &&
+        !e.target.closest('[data-branch-switcher-menu]')
+      ) {
         setShowBranchSwitcher(false);
       }
-      if (exportMenuRef.current && !exportMenuRef.current.contains(e.target)) {
-        setShowExportMenu(false);
+      if (
+        exportMenuRef.current &&
+        !exportMenuRef.current.contains(e.target) &&
+        !e.target.closest('[data-export-menu-desktop]')
+      ) {
+        setShowExportMenuDesktop(false);
+      }
+      if (
+        exportMenuRefMobile.current &&
+        !exportMenuRefMobile.current.contains(e.target) &&
+        !e.target.closest('[data-export-menu-mobile]')
+      ) {
+        setShowExportMenuMobile(false);
       }
     };
     document.addEventListener('mousedown', handleClickOutside);
@@ -177,46 +241,125 @@ const PedidosYaView = ({
   const selCat = categories.find(c => c.id === selectedCategory);
   const SelCatIcon = selCat ? getCategoryIcon(selCat.nombre, selCat.icono) : Tag;
 
+  const toggleRowExpanded = (id) => setExpandedRows(prev => {
+    const next = new Set(prev);
+    next.has(id) ? next.delete(id) : next.add(id);
+    return next;
+  });
+
   return (
     <div className="h-full flex flex-col">
       <div className="p-4 sm:p-6 flex-1 min-h-0 flex flex-col">
-        <div className="mb-6 flex-shrink-0 flex items-center gap-4 flex-wrap">
-          <h1 className="text-lg sm:text-xl font-bold text-gray-900 flex items-center flex-shrink-0">
-            Catálogo <span className="pedidosya-brand">PedidosYa</span>
-            <img src="/pedidosya-icon.png" alt="PedidosYa" className="pedidosya-icon-inline" />
-          </h1>
-          {configCompleta && sucursales.length > 0 && (
-            <div className="relative flex-shrink-0" ref={branchSwitcherRef}>
+        <div className="mb-6 flex-shrink-0 flex flex-col gap-3 md:flex-row md:items-center md:gap-4 md:flex-wrap">
+          <div className="flex items-start justify-between gap-3 md:items-center md:contents">
+          <div className="flex flex-col md:flex-row md:items-center gap-1 md:gap-4">
+            <h1 className="text-lg sm:text-xl font-bold text-gray-900 flex items-center flex-shrink-0">
+              <span className="hidden md:inline">Catálogo </span><span className="pedidosya-brand">PedidosYa</span>
+              <img src="/pedidosya-icon.png" alt="PedidosYa" className="pedidosya-icon-inline" />
+            </h1>
+            {configCompleta && sucursales.length > 0 && (
+              <div className="relative flex-shrink-0" ref={branchSwitcherRef}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!showBranchSwitcher && branchSwitcherRef.current) {
+                      const rect = branchSwitcherRef.current.getBoundingClientRect();
+                      setBranchSwitcherPos({ top: rect.bottom + 4, left: rect.left, width: Math.max(rect.width, 256) });
+                    }
+                    setShowBranchSwitcher(v => !v);
+                  }}
+                  className="text-lg sm:text-xl font-bold text-gray-900 flex items-center gap-2 min-w-0 hover:text-green-700"
+                >
+                  <Building2 className="w-5 h-5 text-green-600 flex-shrink-0" />
+                  <span className="truncate max-w-[12rem]">{sucursalSeleccionada?.nombre || 'Sucursal'}</span>
+                  <ChevronDown className="w-5 h-5 text-gray-400 flex-shrink-0" />
+                </button>
+                {showBranchSwitcher && branchSwitcherPos && createPortal(
+                  <div
+                    data-branch-switcher-menu
+                    className="fixed bg-white border border-gray-200 rounded-lg shadow-lg z-50 max-h-80 overflow-y-auto"
+                    style={{ top: branchSwitcherPos.top, left: branchSwitcherPos.left, width: branchSwitcherPos.width }}
+                  >
+                    {sucursales.map(s => (
+                      <button
+                        key={s.id}
+                        type="button"
+                        onClick={() => { setSelectedBranchId(s.id); setShowBranchSwitcher(false); }}
+                        className={`flex items-center gap-2 w-full px-4 py-2 text-sm text-left hover:bg-gray-50 ${s.id === selectedBranchId ? 'bg-green-50 text-green-700 font-semibold' : 'text-gray-700'}`}
+                      >
+                        <Building2 className="w-4 h-4 flex-shrink-0" />
+                        <span className="truncate">{s.nombre}</span>
+                      </button>
+                    ))}
+                  </div>,
+                  document.body
+                )}
+              </div>
+            )}
+          </div>
+          {/* Exportar — mobile: un solo botón con las opciones */}
+          {configCompleta && selectedBranchId && (
+            <div className="relative flex-shrink-0 md:hidden" onClick={(e) => e.stopPropagation()} ref={exportMenuRefMobile}>
               <button
                 type="button"
-                onClick={() => setShowBranchSwitcher(v => !v)}
-                className="text-lg sm:text-xl font-bold text-gray-900 flex items-center gap-2 min-w-0 hover:text-green-700"
+                onClick={() => {
+                  if (!showExportMenuMobile && exportMenuRefMobile.current) {
+                    const rect = exportMenuRefMobile.current.getBoundingClientRect();
+                    setExportMenuPos({ top: rect.bottom + 4, left: rect.right - 192 });
+                  }
+                  setShowExportMenuMobile(v => !v);
+                }}
+                className="btn btn-secondary p-2"
+                disabled={exportingProductos}
               >
-                <Building2 className="w-5 h-5 text-green-600 flex-shrink-0" />
-                <span className="truncate max-w-[12rem]">{sucursalSeleccionada?.nombre || 'Sucursal'}</span>
-                <ChevronDown className="w-5 h-5 text-gray-400 flex-shrink-0" />
+                {exportingProductos ? <div className="spinner w-5 h-5" /> : <MoreVertical className="w-5 h-5" />}
               </button>
-              {showBranchSwitcher && (
-                <div className="absolute left-0 mt-1 w-64 bg-white border border-gray-200 rounded-lg shadow-lg z-20 max-h-80 overflow-y-auto">
-                  {sucursales.map(s => (
-                    <button
-                      key={s.id}
-                      type="button"
-                      onClick={() => { setSelectedBranchId(s.id); setShowBranchSwitcher(false); }}
-                      className={`flex items-center gap-2 w-full px-4 py-2 text-sm text-left hover:bg-gray-50 ${s.id === selectedBranchId ? 'bg-green-50 text-green-700 font-semibold' : 'text-gray-700'}`}
-                    >
-                      <Building2 className="w-4 h-4 flex-shrink-0" />
-                      <span className="truncate">{s.nombre}</span>
-                    </button>
-                  ))}
-                </div>
+              {showExportMenuMobile && !exportingProductos && exportMenuPos && createPortal(
+                <div
+                  data-export-menu-mobile
+                  className="fixed w-52 bg-white border border-gray-200 rounded-lg shadow-lg z-50 py-1"
+                  style={{ top: exportMenuPos.top, left: exportMenuPos.left }}
+                >
+                  <button
+                    onClick={() => { setShowExportMenuMobile(false); onExportProductos(false); }}
+                    className="flex items-center gap-2 w-full px-4 py-2.5 text-sm hover:bg-gray-50 text-gray-700"
+                  >
+                    <FileText className="w-4 h-4 text-green-600" />Exportar filtrados
+                  </button>
+                  <button
+                    onClick={() => { setShowExportMenuMobile(false); onExportProductos(true); }}
+                    className="flex items-center gap-2 w-full px-4 py-2.5 text-sm hover:bg-gray-50 text-gray-700"
+                  >
+                    <FileText className="w-4 h-4 text-blue-600" />Exportar todo
+                  </button>
+                </div>,
+                document.body
               )}
             </div>
           )}
+          </div>
+          {(() => {
+            const productosConAlerta = productos.filter(p => p.precio_pedidosya_discrepancia || p.margen_pedidosya_desactualizado).length;
+            if (productosConAlerta === 0) return null;
+            return (
+              <div className="flex-1 min-w-[220px] flex items-center gap-2 bg-amber-50 border border-amber-200 text-amber-800 text-xs sm:text-sm rounded-lg px-3 py-2">
+                <AlertTriangle className="w-4 h-4 flex-shrink-0" />
+                <span>
+                  {productosConAlerta} producto{productosConAlerta !== 1 ? 's' : ''} en esta página con precio o margen de PedidosYa desactualizado (promo activa en PedidosYa, cambio manual en su portal, o reprecio en la sucursal sin sincronizar). Pasá el mouse sobre cada <AlertTriangle className="w-3.5 h-3.5 inline-block align-text-bottom" /> de la fila para el detalle.
+                </span>
+              </div>
+            );
+          })()}
           {configCompleta && selectedBranchId && (
-            <div className="relative flex-shrink-0 ml-auto" onClick={(e) => e.stopPropagation()} ref={exportMenuRef}>
+            <div className="relative flex-shrink-0 md:ml-auto hidden md:block" onClick={(e) => e.stopPropagation()} ref={exportMenuRef}>
               <button
-                onClick={() => setShowExportMenu(v => !v)}
+                onClick={() => {
+                  if (!showExportMenuDesktop && exportMenuRef.current) {
+                    const rect = exportMenuRef.current.getBoundingClientRect();
+                    setExportMenuPos({ top: rect.bottom + 4, left: rect.right - 192 });
+                  }
+                  setShowExportMenuDesktop(v => !v);
+                }}
                 className="btn btn-secondary"
                 disabled={exportingProductos}
               >
@@ -226,23 +369,28 @@ const PedidosYaView = ({
                   <><Download className="w-4 h-4" /> Exportar <ChevronDown className="w-3 h-3 ml-1" /></>
                 )}
               </button>
-              {showExportMenu && !exportingProductos && (
-                <div className="absolute right-0 mt-1 w-48 bg-white border border-gray-200 rounded-lg shadow-lg z-20">
+              {showExportMenuDesktop && !exportingProductos && exportMenuPos && createPortal(
+                <div
+                  data-export-menu-desktop
+                  className="fixed w-48 bg-white border border-gray-200 rounded-lg shadow-lg z-50"
+                  style={{ top: exportMenuPos.top, left: exportMenuPos.left }}
+                >
                   <button
-                    onClick={() => { setShowExportMenu(false); onExportProductos(false); }}
+                    onClick={() => { setShowExportMenuDesktop(false); onExportProductos(false); }}
                     className="flex items-center gap-2 w-full px-4 py-2 text-sm hover:bg-gray-50 rounded-t-lg"
                   >
                     <FileText className="w-4 h-4 text-green-600" />
                     Filtrados
                   </button>
                   <button
-                    onClick={() => { setShowExportMenu(false); onExportProductos(true); }}
+                    onClick={() => { setShowExportMenuDesktop(false); onExportProductos(true); }}
                     className="flex items-center gap-2 w-full px-4 py-2 text-sm hover:bg-gray-50 rounded-b-lg"
                   >
                     <FileText className="w-4 h-4 text-blue-600" />
                     Todos
                   </button>
-                </div>
+                </div>,
+                document.body
               )}
             </div>
           )}
@@ -273,7 +421,7 @@ const PedidosYaView = ({
                         className="lg:!hidden btn btn-secondary relative flex-shrink-0"
                       >
                         <SlidersHorizontal className="w-4 h-4" />
-                        {(selectedCategory || selectedKind || selectedEstado || selectedEnCatalogo) && (
+                        {(selectedCategory || selectedKind || selectedEstado || selectedEnCatalogo || selectedAlerta) && (
                           <span className="absolute -top-1 -right-1 w-2.5 h-2.5 bg-blue-500 rounded-full border-2 border-white" />
                         )}
                       </button>
@@ -307,7 +455,7 @@ const PedidosYaView = ({
                                   const CatIcon = getCategoryIcon(cat.nombre, cat.icono);
                                   return (
                                     <button key={cat.id} type="button" onClick={() => { setSelectedCategory(cat.id); setCategoryQuery(cat.nombre); setShowCategoryFilter(false); }}
-                                      className={`w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-gray-50 ${selectedCategory === cat.id ? 'bg-blue-50 text-blue-700 font-medium' : 'text-gray-700'}`}>
+                                      className={`w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-gray-50 ${selectedCategory === cat.id ? 'bg-[var(--primary-light)] text-[var(--primary)] font-medium' : 'text-gray-700'}`}>
                                       <CatIcon className="h-4 w-4 flex-shrink-0" />{cat.nombre}
                                     </button>
                                   );
@@ -324,6 +472,13 @@ const PedidosYaView = ({
                           onChange={setSelectedKind}
                           options={CLASE_OPTIONS}
                           minWidth="11rem"
+                        />
+                        <DropdownSelect
+                          icon={AlertTriangle}
+                          value={selectedAlerta}
+                          onChange={setSelectedAlerta}
+                          options={ALERTA_OPTIONS}
+                          minWidth="16rem"
                         />
                         <DropdownSelect
                           icon={CircleDot}
@@ -374,7 +529,7 @@ const PedidosYaView = ({
                                   const CatIcon = getCategoryIcon(cat.nombre, cat.icono);
                                   return (
                                     <button key={cat.id} type="button" onClick={() => { setSelectedCategory(cat.id); setCategoryQuery(cat.nombre); setShowCategoryFilter(false); setShowMobileFilters(false); }}
-                                      className={`w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-gray-50 ${selectedCategory === cat.id ? 'bg-blue-50 text-blue-700 font-medium' : 'text-gray-700'}`}>
+                                      className={`w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-gray-50 ${selectedCategory === cat.id ? 'bg-[var(--primary-light)] text-[var(--primary)] font-medium' : 'text-gray-700'}`}>
                                       <CatIcon className="h-4 w-4 flex-shrink-0" />{cat.nombre}
                                     </button>
                                   );
@@ -390,6 +545,13 @@ const PedidosYaView = ({
                           value={selectedKind}
                           onChange={setSelectedKind}
                           options={CLASE_OPTIONS}
+                          onSelect={() => setShowMobileFilters(false)}
+                        />
+                        <DropdownSelect
+                          icon={AlertTriangle}
+                          value={selectedAlerta}
+                          onChange={setSelectedAlerta}
+                          options={ALERTA_OPTIONS}
                           onSelect={() => setShowMobileFilters(false)}
                         />
                         <DropdownSelect
@@ -491,7 +653,7 @@ const PedidosYaView = ({
                         )}
                       <div className="table-container flex-1 min-h-0 flex flex-col">
                         <div className="overflow-auto flex-1 min-h-0">
-                          <table className="table table-sticky-head">
+                          <table className="table table-collapsible table-sticky-head pedidosya-table">
                             <thead>
                               <tr>
                                 <th style={{ width: '2.5rem' }}>
@@ -532,8 +694,8 @@ const PedidosYaView = ({
                                 const cat = categories.find(c => c.id === p.categoria_id);
                                 const CatIcon = getCategoryIcon(cat?.nombre, cat?.icono);
                                 return (
-                                <tr key={p.product_id} className="group">
-                                  <td>
+                                <tr key={p.product_id} className="group" data-expanded={expandedRows.has(p.product_id) ? 'true' : undefined}>
+                                  <td data-mobile="hide">
                                     <input
                                       type="checkbox"
                                       className="w-4 h-4 rounded border-gray-300 text-green-600 focus:ring-green-500 cursor-pointer"
@@ -541,9 +703,9 @@ const PedidosYaView = ({
                                       onChange={() => onToggleRowSelection(p.product_id)}
                                     />
                                   </td>
-                                  <td>
+                                  <td data-mobile="title" onClick={() => toggleRowExpanded(p.product_id)} className="md:cursor-default cursor-pointer">
                                     <div className="flex items-center gap-3 min-w-0">
-                                      <ProductAvatar imageUrl={p.imagen_pedidosya} CatIcon={CatIcon} />
+                                      <ProductAvatar imageUrl={p.imagen_pedidosya} CatIcon={CatIcon} onPreview={setPreviewImage} />
                                       <div className="min-w-0">
                                         <CopyableText value={p.nombre} label="Copiar nombre" className="font-medium text-gray-900" />
                                         {p.tipo && (
@@ -551,8 +713,9 @@ const PedidosYaView = ({
                                         )}
                                       </div>
                                     </div>
+                                    <ChevronDown className={`md:hidden w-4 h-4 text-gray-400 flex-shrink-0 transition-transform duration-200 ${expandedRows.has(p.product_id) ? 'rotate-180' : ''}`} />
                                   </td>
-                                  <td className="text-center">
+                                  <td className="text-center" data-label="Código">
                                     <div>
                                       {p.codigo_barras ? (
                                         <CopyableText value={p.codigo_barras} label="Copiar código" className="text-sm text-blue-600 justify-center" />
@@ -566,13 +729,13 @@ const PedidosYaView = ({
                                       </div>
                                     )}
                                   </td>
-                                  <td className="text-center">
+                                  <td className="text-center" data-label="Categoría">
                                     <span className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium bg-blue-100 text-blue-800 rounded-full">
                                       <CatIcon className="w-3 h-3" />
                                       {cat?.nombre || 'Sin categoría'}
                                     </span>
                                   </td>
-                                  <td className="text-center">
+                                  <td className="text-center" data-label="Clase">
                                     {p.kind === 'combo' ? (
                                       <span className="px-2 py-1 text-xs font-medium bg-purple-100 text-purple-800 rounded-full inline-flex items-center gap-1 w-fit mx-auto">
                                         <Layers className="w-3 h-3" /> Combo
@@ -581,27 +744,47 @@ const PedidosYaView = ({
                                       <span className="px-2 py-1 text-xs font-medium bg-gray-100 text-gray-700 rounded-full w-fit mx-auto block">Normal</span>
                                     )}
                                   </td>
-                                  <td className="text-center bg-yellow-50 group-hover:bg-[#fefbd6]">
+                                  <td className="text-center bg-yellow-50 group-hover:bg-[#fefbd6]" data-label="Precio">
                                     {p.precio_sucursal != null ? `$${Number(p.precio_sucursal).toFixed(2)}` : '—'}
                                   </td>
-                                  <td className="text-center bg-yellow-50 group-hover:bg-[#fefbd6]">
+                                  <td className="text-center bg-yellow-50 group-hover:bg-[#fefbd6]" data-label="Margen %">
                                     {p.precio_sucursal != null ? (
-                                      <MargenPedidosYaInput
-                                        value={p.margen_pedidosya != null ? Number(p.margen_pedidosya) : ''}
-                                        disabled={p.existe_en_pedidosya ? updatingPrecioId === p.product_id : updatingPrecioAltaId === p.product_id}
-                                        onCommit={(margen) => onUpdateMargen(p, margen)}
-                                      />
+                                      <div className="flex items-center justify-center gap-1">
+                                        <MargenPedidosYaInput
+                                          value={p.margen_pedidosya != null ? Number(p.margen_pedidosya) : ''}
+                                          disabled={p.existe_en_pedidosya ? updatingPrecioId === p.product_id : updatingPrecioAltaId === p.product_id}
+                                          onCommit={(margen) => onUpdateMargen(p, margen)}
+                                        />
+                                        {p.margen_pedidosya_desactualizado && (
+                                          <span
+                                            className="shrink-0"
+                                            title={`El precio de sucursal cambió desde la última vez que se guardó este margen: \nel margen real hoy es ${p.margen_pedidosya_actual}% (no ${p.margen_pedidosya}%)\nGuardá un nuevo margen o precio para actualizarlo en PedidosYa.`}
+                                          >
+                                            <AlertTriangle className="w-4 h-4 text-amber-600" />
+                                          </span>
+                                        )}
+                                      </div>
                                     ) : (
                                       <span className="text-sm text-gray-400" title="Configurá el precio de venta en la sucursal para poder editar el margen">—</span>
                                     )}
                                   </td>
-                                  <td className="text-center bg-yellow-50 group-hover:bg-[#fefbd6]">
+                                  <td className="text-center bg-yellow-50 group-hover:bg-[#fefbd6]" data-label="Precio PedidosYa">
                                     {p.existe_en_pedidosya ? (
-                                      <PrecioPedidosYaInput
-                                        value={p.precio_pedidosya != null ? Number(p.precio_pedidosya) : ''}
-                                        disabled={updatingPrecioId === p.product_id}
-                                        onCommit={(precio) => onUpdatePrecioPedidosYa(p, precio)}
-                                      />
+                                      <div className="flex items-center justify-center gap-1">
+                                        <PrecioPedidosYaInput
+                                          value={p.precio_pedidosya != null ? Number(p.precio_pedidosya) : ''}
+                                          disabled={updatingPrecioId === p.product_id}
+                                          onCommit={(precio) => onUpdatePrecioPedidosYa(p, precio)}
+                                        />
+                                        {p.precio_pedidosya_discrepancia && (
+                                          <span
+                                            className="shrink-0"
+                                            title={`Precio distinto al configurado en MarketApp (${p.precio_pedidosya_configurado != null ? `$${Number(p.precio_pedidosya_configurado).toFixed(2)}` : '—'})\nPuede ser una promo activa en PedidosYa o un cambio manual en su portal\nrevisalo ahí.`}
+                                          >
+                                            <AlertTriangle className="w-4 h-4 text-amber-600" />
+                                          </span>
+                                        )}
+                                      </div>
                                     ) : (
                                       <div title="Precio con el que se va a dar de alta (función beta). Todavía no se envía a PedidosYa.">
                                         <PrecioPedidosYaInput
@@ -612,7 +795,7 @@ const PedidosYaView = ({
                                       </div>
                                     )}
                                   </td>
-                                  <td className="text-center">
+                                  <td className="text-center" data-label="Estado">
                                     {p.activo_pedidosya ? (
                                       <span className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium bg-green-100 text-green-800 rounded-full">
                                         <CheckCircle2 className="w-3 h-3" /> Publicado
@@ -623,8 +806,8 @@ const PedidosYaView = ({
                                       </span>
                                     )}
                                   </td>
-                                  <td>
-                                    <div className="flex justify-center">
+                                  <td data-mobile="actions">
+                                    <div className="flex justify-end">
                                       {!p.codigo_barras ? (
                                         <span className="text-xs text-gray-400" title="El producto necesita código de barras para sincronizar con PedidosYa">
                                           Sin código de barras
@@ -826,6 +1009,8 @@ const PedidosYaView = ({
           </div>
         </div>
       )}
+
+      <ImagePreviewOverlay imageUrl={previewImage} onClose={() => setPreviewImage(null)} />
     </div>
   );
 };

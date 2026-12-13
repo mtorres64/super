@@ -8214,9 +8214,24 @@ async def _pedidosya_fetch_catalog_skus_raw(cfg: dict, token: str, vendor_id: st
     activos = set()
     precios = {}
     imagenes = {}
-    page = 1
+
+    def _merge(catalog_data: dict) -> None:
+        for p in catalog_data.get("products", []):
+            skus = [s for s in [p.get("sku")] + list(p.get("barcodes") or []) if s]
+            existentes.update(skus)
+            if p.get("active"):
+                activos.update(skus)
+            precio = p.get("price")
+            if precio is not None:
+                for s in skus:
+                    precios[s] = precio
+            imagen = _pedidosya_primer_imagen(p)
+            if imagen:
+                for s in skus:
+                    imagenes[s] = imagen
+
     async with httpx.AsyncClient() as client_http:
-        while True:
+        async def _fetch_page(page: int) -> dict:
             resp = None
             for intento in range(3):
                 resp = await client_http.get(
@@ -8233,24 +8248,24 @@ async def _pedidosya_fetch_catalog_skus_raw(cfg: dict, token: str, vendor_id: st
                     await asyncio.sleep(1.5 * (intento + 1))
             if resp.status_code != 200:
                 raise HTTPException(status_code=502, detail=f"PedidosYa tuvo un error al leer su catálogo ({resp.status_code}). Probá de nuevo en unos segundos — a veces falla transitoriamente del lado de ellos.")
-            catalog_data = resp.json()
-            for p in catalog_data.get("products", []):
-                skus = [s for s in [p.get("sku")] + list(p.get("barcodes") or []) if s]
-                existentes.update(skus)
-                if p.get("active"):
-                    activos.update(skus)
-                precio = p.get("price")
-                if precio is not None:
-                    for s in skus:
-                        precios[s] = precio
-                imagen = _pedidosya_primer_imagen(p)
-                if imagen:
-                    for s in skus:
-                        imagenes[s] = imagen
-            total_pages = catalog_data.get("total_pages", 1)
-            if page >= total_pages:
-                break
-            page += 1
+            return resp.json()
+
+        primera = await _fetch_page(1)
+        _merge(primera)
+        total_pages = primera.get("total_pages", 1)
+
+        if total_pages > 1:
+            # Las páginas 2..N no dependen entre sí: pedirlas todas de una (acotado con un semáforo
+            # para no bombardear la API de PedidosYa) baja el tiempo total de varias decenas de
+            # segundos — una página detrás de la otra — a lo que tarda la más lenta del lote.
+            semaforo = asyncio.Semaphore(5)
+            async def _fetch_con_limite(page: int) -> dict:
+                async with semaforo:
+                    return await _fetch_page(page)
+            resultados = await asyncio.gather(*[_fetch_con_limite(p) for p in range(2, total_pages + 1)])
+            for catalog_data in resultados:
+                _merge(catalog_data)
+
     return existentes, activos, precios, imagenes
 
 
@@ -8338,13 +8353,15 @@ def _pedidosya_build_products_query(empresa_id: str, search: Optional[str], cate
         query["id"] = {"$in": product_ids}
     return query
 
-async def _pedidosya_build_catalog_items(empresa_id: str, branch_id: str, search: Optional[str], category_id: Optional[str], kind: Optional[str], estado: Optional[str], en_catalogo: Optional[str] = None, product_ids: Optional[List[str]] = None) -> list:
+async def _pedidosya_build_catalog_items(empresa_id: str, branch_id: str, search: Optional[str], category_id: Optional[str], kind: Optional[str], estado: Optional[str], en_catalogo: Optional[str] = None, product_ids: Optional[List[str]] = None, alerta: Optional[str] = None) -> list:
     """Arma la lista de productos de la sucursal cruzada con el catálogo remoto de PedidosYa (existe,
     activo, precio, imagen, margen). La usan tanto el listado paginado como la exportación a Excel/CSV.
 
     `estado` filtra por si está publicado/activo en PedidosYa ("publicado"/"no_publicado"). `en_catalogo`
     es un filtro independiente ("si"/"no") por si el producto existe en el catálogo remoto de ese vendor,
-    aunque no esté activo — útil para separar "no existe en PedidosYa" de "existe pero está pausado"."""
+    aunque no esté activo — útil para separar "no existe en PedidosYa" de "existe pero está pausado".
+    `alerta` filtra por los triángulos de precio/margen desactualizado ("precio", "margen" o
+    "cualquiera")."""
     cfg = await _get_pedidosya_config_or_400(empresa_id)
     vendor_id = _pedidosya_vendor_id(cfg, branch_id)
     token = await _get_pedidosya_token(empresa_id, cfg)
@@ -8391,6 +8408,13 @@ async def _pedidosya_build_catalog_items(empresa_id: str, branch_id: str, search
         precio_sucursal = bp.get("precio") if bp else p.get("precio")
         precio_pedidosya = precios_pedidosya.get(sku) if sku else None
         precio_pedidosya_alta = bp.get("precio_pedidosya_alta") if bp else None
+        precio_pedidosya_configurado = bp.get("precio_pedidosya_configurado") if bp else None
+        precio_pedidosya_discrepancia = False
+        if existe_en_pedidosya and precio_pedidosya_configurado is not None and precio_pedidosya is not None:
+            try:
+                precio_pedidosya_discrepancia = abs(float(precio_pedidosya) - float(precio_pedidosya_configurado)) >= 0.01
+            except (TypeError, ValueError):
+                precio_pedidosya_discrepancia = False
         # El margen se calcula contra el precio de PedidosYa que esté vigente: el real si el producto
         # ya existe en su catálogo, o el de alta (todavía no publicado) si no.
         precio_pedidosya_efectivo = precio_pedidosya if existe_en_pedidosya else precio_pedidosya_alta
@@ -8399,6 +8423,23 @@ async def _pedidosya_build_catalog_items(empresa_id: str, branch_id: str, search
             margen_pedidosya = _calc_margen_pedidosya(precio_sucursal, precio_pedidosya_efectivo)
             if margen_pedidosya is not None and bp:
                 margen_updates.append(UpdateOne({"id": bp["id"]}, {"$set": {"margen_pedidosya": margen_pedidosya}}))
+        # El margen guardado es el que se quiso mantener la última vez que se tocó el precio/margen
+        # desde esta pantalla (lo usa /catalogo/precio-sugerido para saber a qué precio llevar
+        # PedidosYa tras una recompra). Si el precio de venta en la sucursal cambió por otro lado
+        # (compra, ajuste manual) sin que se haya vuelto a sincronizar el precio en PedidosYa, ese
+        # guardado queda desactualizado respecto de lo que hoy muestran las otras dos columnas.
+        margen_pedidosya_actual = _calc_margen_pedidosya(precio_sucursal, precio_pedidosya_efectivo)
+        margen_pedidosya_desactualizado = bool(
+            margen_pedidosya is not None
+            and margen_pedidosya_actual is not None
+            and abs(margen_pedidosya - margen_pedidosya_actual) >= 1
+        )
+        if alerta == "precio" and not precio_pedidosya_discrepancia:
+            continue
+        if alerta == "margen" and not margen_pedidosya_desactualizado:
+            continue
+        if alerta == "cualquiera" and not (precio_pedidosya_discrepancia or margen_pedidosya_desactualizado):
+            continue
         all_items.append({
             "product_id": p.get("id"),
             "nombre": p.get("nombre"),
@@ -8410,7 +8451,11 @@ async def _pedidosya_build_catalog_items(empresa_id: str, branch_id: str, search
             "precio_sucursal": precio_sucursal,
             "precio_pedidosya": precio_pedidosya,
             "precio_pedidosya_alta": precio_pedidosya_alta,
+            "precio_pedidosya_configurado": precio_pedidosya_configurado,
+            "precio_pedidosya_discrepancia": precio_pedidosya_discrepancia,
             "margen_pedidosya": margen_pedidosya,
+            "margen_pedidosya_actual": margen_pedidosya_actual,
+            "margen_pedidosya_desactualizado": margen_pedidosya_desactualizado,
             "activo_sucursal": bp.get("activo", True) if bp else True,
             "puede_sincronizar": existe_en_pedidosya,
             "existe_en_pedidosya": existe_en_pedidosya,
@@ -8438,6 +8483,7 @@ async def get_pedidosya_productos(
     kind: Optional[str] = Query(None),
     estado: Optional[str] = Query(None),  # "publicado" | "no_publicado"
     en_catalogo: Optional[str] = Query(None),  # "si" | "no"
+    alerta: Optional[str] = Query(None),  # "precio" | "margen" | "cualquiera"
     user: User = Depends(require_modulo("pedidosya")),
 ):
     """Productos de la sucursal elegida, indicando cuáles están activos en el catálogo de PedidosYa.
@@ -8451,7 +8497,7 @@ async def get_pedidosya_productos(
 
     cfg = await _get_pedidosya_config_or_400(user.empresa_id)
     vendor_id = _pedidosya_vendor_id(cfg, branch_id)
-    all_items = await _pedidosya_build_catalog_items(user.empresa_id, branch_id, search, category_id, kind, estado, en_catalogo)
+    all_items = await _pedidosya_build_catalog_items(user.empresa_id, branch_id, search, category_id, kind, estado, en_catalogo, alerta=alerta)
 
     total = len(all_items)
     skip = (page - 1) * per_page
@@ -8476,18 +8522,19 @@ async def export_pedidosya_productos(
     kind: Optional[str] = Query(None),
     estado: Optional[str] = Query(None),  # "publicado" | "no_publicado"
     en_catalogo: Optional[str] = Query(None),  # "si" | "no"
+    alerta: Optional[str] = Query(None),  # "precio" | "margen" | "cualquiera"
     user: User = Depends(require_modulo("pedidosya")),
 ):
     """Exporta a Excel/CSV el mismo listado que ve la pestaña Productos: con `aplicar_a_todos=True`
     ignora los filtros y trae todo el catálogo de la sucursal; si no, respeta búsqueda/categoría/
-    clase/estado/en_catalogo tal como están aplicados en pantalla."""
+    clase/estado/en_catalogo/alerta tal como están aplicados en pantalla."""
     branch = await db.branches.find_one({"id": branch_id, "empresa_id": user.empresa_id})
     if not branch:
         raise HTTPException(status_code=404, detail="Sucursal no encontrada")
 
     if aplicar_a_todos:
-        search = category_id = kind = estado = en_catalogo = None
-    items = await _pedidosya_build_catalog_items(user.empresa_id, branch_id, search, category_id, kind, estado, en_catalogo)
+        search = category_id = kind = estado = en_catalogo = alerta = None
+    items = await _pedidosya_build_catalog_items(user.empresa_id, branch_id, search, category_id, kind, estado, en_catalogo, alerta=alerta)
 
     categories = await db.categories.find({"empresa_id": user.empresa_id}).to_list(1000)
     cat_map = {c["id"]: c["nombre"] for c in categories}
@@ -8589,8 +8636,11 @@ async def actualizar_precio_pedidosya(data: PedidosYaPrecioRequest, request: Req
     job_data = result["job_data"]
     bp = await db.branch_products.find_one({"product_id": data.product_id, "branch_id": data.branch_id, "empresa_id": user.empresa_id})
     margen_pedidosya = _calc_margen_pedidosya(bp.get("precio") if bp else None, data.precio)
-    if bp and margen_pedidosya is not None:
-        await db.branch_products.update_one({"id": bp["id"]}, {"$set": {"margen_pedidosya": margen_pedidosya}})
+    if bp:
+        update_fields = {"precio_pedidosya_configurado": data.precio}
+        if margen_pedidosya is not None:
+            update_fields["margen_pedidosya"] = margen_pedidosya
+        await db.branch_products.update_one({"id": bp["id"]}, {"$set": update_fields})
     await db.pedidosya_sync_log.insert_one({
         "id": str(uuid.uuid4()),
         "empresa_id": user.empresa_id,
@@ -8706,7 +8756,7 @@ async def _pedidosya_alta_bulk_core(empresa_id: str, branch_id: str, aplicar_a_t
             "price": precio,
             "is_sold_by_weight": p.get("tipo") == "por_peso",
         })
-        actualizados.append({"product_id": pid, "sku": sku})
+        actualizados.append({"product_id": pid, "sku": sku, "precio": precio})
 
     if not payload_products:
         return {"ok": True, "actualizados": 0, "detalle": [], "omitidos": omitidos, "job_id": None, "job_status": None, "duplicated_products": []}
@@ -8726,6 +8776,13 @@ async def _pedidosya_alta_bulk_core(empresa_id: str, branch_id: str, aplicar_a_t
         raise HTTPException(status_code=502, detail="PedidosYa todavía no habilitó esta función (beta) para tu mercado o cuenta. Consultá con tu gerente de cuenta de PedidosYa.")
     if resp.status_code != 202:
         raise HTTPException(status_code=502, detail=f"PedidosYa rechazó el alta ({resp.status_code}): {resp.text[:300]}")
+
+    configurado_updates = [
+        UpdateOne({"id": bp_map[a["product_id"]]["id"]}, {"$set": {"precio_pedidosya_configurado": a["precio"]}})
+        for a in actualizados if bp_map.get(a["product_id"])
+    ]
+    if configurado_updates:
+        await db.branch_products.bulk_write(configurado_updates, ordered=False)
 
     job_data = resp.json()
     await db.pedidosya_sync_log.insert_many([
@@ -8859,9 +8916,13 @@ async def actualizar_precio_pedidosya_bulk(data: PedidosYaBulkPrecioRequest, req
     margen_updates = []
     for a in actualizados:
         bp = bp_by_pid.get(a["product_id"])
-        margen_pedidosya = _calc_margen_pedidosya(bp.get("precio") if bp else None, a["precio"])
-        if bp and margen_pedidosya is not None:
-            margen_updates.append(UpdateOne({"id": bp["id"]}, {"$set": {"margen_pedidosya": margen_pedidosya}}))
+        if not bp:
+            continue
+        update_fields = {"precio_pedidosya_configurado": a["precio"]}
+        margen_pedidosya = _calc_margen_pedidosya(bp.get("precio"), a["precio"])
+        if margen_pedidosya is not None:
+            update_fields["margen_pedidosya"] = margen_pedidosya
+        margen_updates.append(UpdateOne({"id": bp["id"]}, {"$set": update_fields}))
     if margen_updates:
         await db.branch_products.bulk_write(margen_updates, ordered=False)
 
@@ -9002,9 +9063,13 @@ async def actualizar_precio_absoluto_pedidosya_bulk(data: PedidosYaPrecioAbsolut
     margen_updates = []
     for a in actualizados:
         bp = bp_by_pid.get(a["product_id"])
-        margen_pedidosya = _calc_margen_pedidosya(bp.get("precio") if bp else None, a["precio"])
-        if bp and margen_pedidosya is not None:
-            margen_updates.append(UpdateOne({"id": bp["id"]}, {"$set": {"margen_pedidosya": margen_pedidosya}}))
+        if not bp:
+            continue
+        update_fields = {"precio_pedidosya_configurado": a["precio"]}
+        margen_pedidosya = _calc_margen_pedidosya(bp.get("precio"), a["precio"])
+        if margen_pedidosya is not None:
+            update_fields["margen_pedidosya"] = margen_pedidosya
+        margen_updates.append(UpdateOne({"id": bp["id"]}, {"$set": update_fields}))
     if margen_updates:
         await db.branch_products.bulk_write(margen_updates, ordered=False)
 
