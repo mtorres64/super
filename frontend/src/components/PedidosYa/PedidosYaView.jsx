@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
-import { Package, CheckCircle2, XCircle, AlertTriangle, Layers, Tag, CircleDot, SlidersHorizontal, X, Building2, ChevronDown, Percent, Trash2, UploadCloud, FlaskConical, Download, FileText, MoreVertical } from 'lucide-react';
+import { Package, CheckCircle2, XCircle, AlertTriangle, Layers, Tag, CircleDot, SlidersHorizontal, X, Building2, ChevronDown, Percent, Trash2, UploadCloud, FlaskConical, Download, FileText, MoreVertical, Link2 } from 'lucide-react';
 import SearchInput from '../ui/SearchInput';
 import Pagination from '../Pagination';
 import SortIcon from '../ui/SortIcon';
@@ -63,7 +63,7 @@ function MargenPedidosYaInput({ value, disabled, onCommit }) {
         type="number"
         step="1"
         disabled={disabled}
-        className="w-20 text-center border border-gray-200 rounded px-2 py-1 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-green-300 disabled:bg-gray-100 disabled:text-gray-400"
+        className="w-20 text-center border border-gray-200 rounded pl-2 pr-5 py-1 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-green-300 disabled:bg-gray-100 disabled:text-gray-400"
         value={localValue}
         placeholder="—"
         onChange={(e) => setLocalValue(e.target.value)}
@@ -79,13 +79,107 @@ function MargenPedidosYaInput({ value, disabled, onCommit }) {
         }}
         onKeyDown={(e) => { if (e.key === 'Enter') e.target.blur(); }}
       />
-      <span className="ml-1 text-sm text-gray-500">%</span>
+      <span className="absolute right-2 top-1/2 -translate-y-1/2 text-xs text-gray-400 pointer-events-none">%</span>
       {disabled && (
         <div className="absolute inset-0 flex items-center justify-center bg-gray-100/70 rounded">
           <div className="spinner spinner-on-light w-3.5 h-3.5 text-gray-500" />
         </div>
       )}
     </div>
+  );
+}
+
+// Mismo criterio que index.js (calcMargenPedidosYa / backend _calc_margen_pedidosya): % entre el
+// precio de venta del candidato local y el precio que tendría en PedidosYa.
+function calcMargenSugerencia(precioSucursal, precioPedidosya) {
+  const base = Number(precioSucursal);
+  const destino = Number(precioPedidosya);
+  if (!isFinite(base) || !base || !isFinite(destino)) return '';
+  return Math.round((destino - base) / base * 100);
+}
+
+function calcPrecioSugerencia(precioSucursal, margen) {
+  const base = Number(precioSucursal);
+  const m = Number(margen);
+  if (!isFinite(base) || !base || !isFinite(m)) return '';
+  return Math.round(base * (1 + m / 100) * 100) / 100;
+}
+
+// Celdas (<td>) de la mejor coincidencia para una fila de la tabla de "sin coincidencia": se arman
+// como celdas sueltas (no un <div>/grid aparte) para que el navegador alinee las columnas con el
+// resto de la tabla de forma nativa, en vez de tener que sincronizar anchos a mano entre el header
+// y cada fila.
+function SugerenciaCells({ sugerencia, precioPedidosyaActual }) {
+  const precioSucursal = sugerencia?.precio_sucursal;
+  const [margen, setMargen] = useState(() => calcMargenSugerencia(precioSucursal, precioPedidosyaActual));
+  const [precio, setPrecio] = useState(() => (precioPedidosyaActual != null ? Number(precioPedidosyaActual) : ''));
+
+  if (!sugerencia) {
+    return (
+      <>
+        <td className="text-sm text-gray-400 italic">Sin coincidencia sugerida</td>
+        <td className="text-right text-gray-300">—</td>
+        <td className="text-center text-gray-300">—</td>
+        <td className="text-center text-gray-300">—</td>
+        <td className="text-center text-gray-300">—</td>
+      </>
+    );
+  }
+
+  return (
+    <>
+      <td>
+        <CopyableText value={sugerencia.nombre} label="Copiar nombre" className="font-medium text-gray-900" />
+        {sugerencia.sku && (
+          <div className="text-xs text-gray-400">
+            SKU: <CopyableText value={sugerencia.sku} label="Copiar SKU" iconClassName="w-3 h-3" />
+          </div>
+        )}
+        {sugerencia.codigo_barras && (
+          <div className="text-xs text-gray-400">
+            Código: <CopyableText value={sugerencia.codigo_barras} label="Copiar código" iconClassName="w-3 h-3" />
+          </div>
+        )}
+      </td>
+      <td className="text-right text-gray-600 text-xs">
+        {precioSucursal != null ? `$${Number(precioSucursal).toFixed(2)}` : '—'}
+      </td>
+      <td className="text-center">
+        {precioSucursal != null ? (
+          <MargenPedidosYaInput
+            value={margen}
+            onCommit={(nuevoMargen) => {
+              setMargen(nuevoMargen);
+              setPrecio(calcPrecioSugerencia(precioSucursal, nuevoMargen));
+            }}
+          />
+        ) : (
+          <span className="text-xs text-gray-300" title="Sin precio de venta en esta sucursal">—</span>
+        )}
+      </td>
+      <td className="text-center">
+        {precioSucursal != null ? (
+          <PrecioPedidosYaInput
+            value={precio}
+            onCommit={(nuevoPrecio) => {
+              setPrecio(nuevoPrecio);
+              setMargen(calcMargenSugerencia(precioSucursal, nuevoPrecio));
+            }}
+          />
+        ) : (
+          <span className="text-xs text-gray-300">—</span>
+        )}
+      </td>
+      <td className="text-center">
+        <span
+          className={`inline-flex px-1.5 py-0.5 rounded-full text-xs font-semibold ${
+            sugerencia.score >= 80 ? 'bg-green-100 text-green-700' : sugerencia.score >= 60 ? 'bg-yellow-100 text-yellow-700' : 'bg-gray-200 text-gray-600'
+          }`}
+        >
+          {sugerencia.score}%
+        </span>
+      </td>
+    </>
   );
 }
 
@@ -143,6 +237,8 @@ function ImagePreviewOverlay({ imageUrl, onClose }) {
   );
 }
 
+const SIN_COINCIDENCIA_BANNER_KEY = 'pedidosya_sin_coincidencia_banner_dismissed';
+
 const CLASE_OPTIONS = [
   { value: '', isDefault: true, label: 'Todas las clases', triggerLabel: 'Clase', icon: Layers },
   { value: 'normal', label: 'Normal', icon: CircleDot },
@@ -186,6 +282,12 @@ const PedidosYaView = ({
   bulkTogglingOff, onRequestBulkQuitar, bulkMostrarQuitar, bulkMostrarAlta,
   altaId, onAltaProducto, bulkAltaApplying, onBulkAlta,
   onRequestQuitar, quitarTarget, quitarModalClosing, onCloseQuitarModal, onConfirmQuitar, quitarConfirmLoading,
+  showSinCoincidenciaModal, sinCoincidenciaModalClosing, onOpenSinCoincidencia, onCloseSinCoincidenciaModal,
+  loadingSinCoincidencia, sinCoincidenciaError, sinCoincidenciaItems, sinCoincidenciaTotalRemoto,
+  sinCoincidenciaPage, sinCoincidenciaTotal, sinCoincidenciaTotalPages, sinCoincidenciaPerPage, onChangeSinCoincidenciaPage,
+  sinCoincidenciaSearch, onChangeSinCoincidenciaSearch,
+  sinCoincidenciaSelectedRows, sinCoincidenciaSelectAllGlobal, onToggleSinCoincidenciaRowSelection,
+  onToggleSinCoincidenciaSelectAll, onSelectAllSinCoincidenciaGlobal, onClearSinCoincidenciaSelection,
 }) => {
   const [showCategoryFilter, setShowCategoryFilter] = useState(false);
   const [categoryQuery, setCategoryQuery] = useState('');
@@ -197,6 +299,9 @@ const PedidosYaView = ({
   const [exportMenuPos, setExportMenuPos] = useState(null);
   const [previewImage, setPreviewImage] = useState(null);
   const [expandedRows, setExpandedRows] = useState(new Set());
+  const [sinCoincidenciaBannerDismissed, setSinCoincidenciaBannerDismissed] = useState(
+    () => localStorage.getItem(SIN_COINCIDENCIA_BANNER_KEY) === '1'
+  );
   const categoryFilterRef = useRef(null);
   const branchSwitcherRef = useRef(null);
   const exportMenuRef = useRef(null);
@@ -332,6 +437,12 @@ const PedidosYaView = ({
                   >
                     <FileText className="w-4 h-4 text-blue-600" />Exportar todo
                   </button>
+                  <button
+                    onClick={() => { setShowExportMenuMobile(false); onOpenSinCoincidencia(); }}
+                    className="flex items-center gap-2 w-full px-4 py-2.5 text-sm hover:bg-gray-50 text-gray-700 border-t border-gray-100"
+                  >
+                    <Link2 className="w-4 h-4 text-purple-600" />Sin coincidencia
+                  </button>
                 </div>,
                 document.body
               )}
@@ -351,7 +462,16 @@ const PedidosYaView = ({
             );
           })()}
           {configCompleta && selectedBranchId && (
-            <div className="relative flex-shrink-0 md:ml-auto hidden md:block" onClick={(e) => e.stopPropagation()} ref={exportMenuRef}>
+            <div className="flex items-center gap-2 md:ml-auto hidden md:flex">
+              <button
+                type="button"
+                onClick={onOpenSinCoincidencia}
+                className="btn btn-secondary"
+                title="Productos del catálogo de PedidosYa que no matchean por código con ningún producto del sistema"
+              >
+                <Link2 className="w-4 h-4" /> Sin coincidencia
+              </button>
+              <div className="relative flex-shrink-0" onClick={(e) => e.stopPropagation()} ref={exportMenuRef}>
               <button
                 onClick={() => {
                   if (!showExportMenuDesktop && exportMenuRef.current) {
@@ -392,6 +512,7 @@ const PedidosYaView = ({
                 </div>,
                 document.body
               )}
+              </div>
             </div>
           )}
         </div>
@@ -1004,6 +1125,176 @@ const PedidosYaView = ({
                 ) : (
                   <><Trash2 className="w-4 h-4" /> Quitar</>
                 )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {(showSinCoincidenciaModal || sinCoincidenciaModalClosing) && (
+        <div className={`modal-overlay${sinCoincidenciaModalClosing ? ' closing' : ''}`}>
+          <div className={`modal-content modal-content-bounce !max-w-[90vw] !w-[90vw] !h-[95vh] !max-h-[95vh] !flex !flex-col !overflow-hidden${sinCoincidenciaModalClosing ? ' closing' : ''}`}>
+            <div className="modal-header flex-shrink-0">
+              <h3 className="modal-title flex items-center gap-2">
+                <Link2 className="w-5 h-5 text-purple-600" />
+                Productos de PedidosYa sin coincidencia
+              </h3>
+              <button onClick={onCloseSinCoincidenciaModal} className="modal-close">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {!sinCoincidenciaBannerDismissed && (
+              <div className="mb-4 bg-blue-50 border border-blue-200 rounded-lg p-3 text-sm text-blue-800 flex-shrink-0 flex items-start gap-2">
+                <div className="flex-1">
+                  Productos que PedidosYa ya tiene cargados para esta sucursal pero que no se pudieron asociar a ningún producto del sistema por código de barras. A la derecha te mostramos la mejor coincidencia posible entre los productos del sistema que todavía no están vinculados a PedidosYa.
+                </div>
+                <button
+                  type="button"
+                  onClick={() => { localStorage.setItem(SIN_COINCIDENCIA_BANNER_KEY, '1'); setSinCoincidenciaBannerDismissed(true); }}
+                  className="text-blue-400 hover:text-blue-600 transition-colors p-0.5 flex-shrink-0"
+                  title="Cerrar"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            )}
+
+            <div className="mb-3 flex-shrink-0">
+              <SearchInput
+                value={sinCoincidenciaSearch}
+                onChange={onChangeSinCoincidenciaSearch}
+                placeholder="Buscar por nombre, SKU o código..."
+                wrapperClassName="max-w-sm"
+              />
+            </div>
+
+            {loadingSinCoincidencia ? (
+              <div className="flex items-center justify-center h-40">
+                <div className="spinner w-8 h-8" />
+              </div>
+            ) : sinCoincidenciaError ? (
+              <div className="bg-red-50 border border-red-200 rounded-lg p-4 text-sm text-red-800">{sinCoincidenciaError}</div>
+            ) : sinCoincidenciaItems.length === 0 ? (
+              <div className="text-center text-gray-400 py-10 flex flex-col items-center gap-2">
+                <CheckCircle2 className="w-8 h-8 text-green-500" />
+                {sinCoincidenciaSearch
+                  ? 'No hay productos sin coincidencia que coincidan con esa búsqueda.'
+                  : `Todos los productos del catálogo remoto de PedidosYa (${sinCoincidenciaTotalRemoto}) matchean por código con algún producto del sistema.`}
+              </div>
+            ) : (
+              <>
+                {(sinCoincidenciaSelectedRows.size > 0 || sinCoincidenciaSelectAllGlobal) && (
+                  <div className="flex flex-col gap-2 mb-3 flex-shrink-0">
+                    <div className="flex flex-wrap items-center gap-2 px-4 py-2 bg-blue-50 border border-blue-200 rounded-lg">
+                      <span className="text-sm text-blue-700 font-medium">
+                        {sinCoincidenciaSelectAllGlobal ? `${sinCoincidenciaTotal} seleccionado(s) (todos)` : `${sinCoincidenciaSelectedRows.size} seleccionado(s)`}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={onClearSinCoincidenciaSelection}
+                        className="btn btn-sm ml-auto text-gray-500 border border-gray-300 hover:bg-gray-100"
+                      >
+                        <X className="w-4 h-4" />
+                        Limpiar selección
+                      </button>
+                    </div>
+                    {!sinCoincidenciaSelectAllGlobal && sinCoincidenciaTotal > sinCoincidenciaItems.length && (
+                      <div className="px-4 py-2 bg-yellow-50 border border-yellow-200 rounded-lg text-sm text-yellow-800 flex items-center gap-3">
+                        <span>Solo están seleccionados {sinCoincidenciaSelectedRows.size} producto(s) de esta página.</span>
+                        <button
+                          type="button"
+                          onClick={onSelectAllSinCoincidenciaGlobal}
+                          className="font-semibold text-yellow-900 underline hover:text-yellow-700 whitespace-nowrap"
+                        >
+                          Seleccionar los {sinCoincidenciaTotal} productos
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+                <div className="table-container flex-1 min-h-0 flex flex-col">
+                  <div className="overflow-auto flex-1 min-h-0">
+                    <table className="table table-sticky-head" style={{ tableLayout: 'fixed', width: '100%' }}>
+                      <thead>
+                        <tr>
+                          <th style={{ width: '2.5rem' }}>
+                            <input
+                              type="checkbox"
+                              className="w-4 h-4 rounded border-gray-300 text-green-600 focus:ring-green-500 cursor-pointer"
+                              checked={sinCoincidenciaSelectAllGlobal || (sinCoincidenciaItems.length > 0 && sinCoincidenciaItems.every(it => sinCoincidenciaSelectedRows.has(it.pedidosya_sku)))}
+                              onChange={onToggleSinCoincidenciaSelectAll}
+                            />
+                          </th>
+                          <th style={{ width: '25%' }}>PedidosYa</th>
+                          <th style={{ width: '25%' }}>Mejor coincidencia</th>
+                          <th style={{ textAlign: 'right', width: '11%' }}>Sucursal</th>
+                          <th style={{ textAlign: 'center', width: '11%' }}>Margen PY</th>
+                          <th style={{ textAlign: 'center', width: '13%' }}>Precio PY</th>
+                          <th style={{ textAlign: 'center', width: '9%' }}>%</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {sinCoincidenciaItems.map((it, idx) => (
+                          <tr key={it.pedidosya_sku || idx}>
+                            <td>
+                              <input
+                                type="checkbox"
+                                className="w-4 h-4 rounded border-gray-300 text-green-600 focus:ring-green-500 cursor-pointer"
+                                checked={sinCoincidenciaSelectAllGlobal || sinCoincidenciaSelectedRows.has(it.pedidosya_sku)}
+                                onChange={() => onToggleSinCoincidenciaRowSelection(it.pedidosya_sku)}
+                              />
+                            </td>
+                            <td>
+                              <div className="flex items-center gap-3 min-w-0">
+                                {it.pedidosya_imagen ? (
+                                  <img src={it.pedidosya_imagen} alt="" className="w-10 h-10 rounded-full object-cover flex-shrink-0 bg-gray-100" />
+                                ) : (
+                                  <div className="w-10 h-10 rounded-full bg-gray-100 flex-shrink-0 flex items-center justify-center">
+                                    <Package className="w-4 h-4 text-gray-400" />
+                                  </div>
+                                )}
+                                <div className="min-w-0">
+                                  <div className="font-medium text-gray-900 truncate" title={it.pedidosya_nombre || ''}>
+                                    {it.pedidosya_nombre || 'Sin nombre'}
+                                  </div>
+                                  <div className="text-xs text-gray-400">
+                                    SKU: {it.pedidosya_sku}
+                                    {it.pedidosya_precio != null && <> · ${Number(it.pedidosya_precio).toFixed(2)}</>}
+                                    {!it.pedidosya_activo && <> · <span className="text-gray-400">inactivo</span></>}
+                                  </div>
+                                  {it.pedidosya_codigos_barras?.length > 0 && (
+                                    <div className="text-xs text-gray-400">
+                                      Código: <CopyableText value={it.pedidosya_codigos_barras.join(', ')} label="Copiar código" className="inline-flex text-gray-400" iconClassName="w-3 h-3" />
+                                    </div>
+                                  )}
+                                </div>
+                              </div>
+                            </td>
+                            <SugerenciaCells
+                              sugerencia={it.sugerencias[0]}
+                              precioPedidosyaActual={it.pedidosya_precio}
+                            />
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  <Pagination
+                    currentPage={sinCoincidenciaPage}
+                    totalPages={sinCoincidenciaTotalPages}
+                    totalItems={sinCoincidenciaTotal}
+                    itemsPerPage={sinCoincidenciaPerPage}
+                    onPageChange={onChangeSinCoincidenciaPage}
+                    itemName="productos sin coincidencia"
+                  />
+                </div>
+              </>
+            )}
+
+            <div className="flex-shrink-0 flex justify-end mt-auto pt-6">
+              <button type="button" onClick={onCloseSinCoincidenciaModal} className="btn btn-secondary">
+                Cerrar
               </button>
             </div>
           </div>

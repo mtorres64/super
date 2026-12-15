@@ -75,6 +75,89 @@ const PedidosYa = () => {
   const [quitarTarget, setQuitarTarget] = useState(null); // null | 'bulk' | producto
   const [quitarModalClosing, closeQuitarModal] = useModalClose(() => setQuitarTarget(null));
 
+  // ─── Productos de PedidosYa sin coincidencia por código (posible carga manual por nombre) ───
+  const [showSinCoincidenciaModal, setShowSinCoincidenciaModal] = useState(false);
+  const [sinCoincidenciaModalClosing, closeSinCoincidenciaModal] = useModalClose(() => setShowSinCoincidenciaModal(false));
+  const [loadingSinCoincidencia, setLoadingSinCoincidencia] = useState(false);
+  const [sinCoincidenciaError, setSinCoincidenciaError] = useState(null);
+  const [sinCoincidenciaItems, setSinCoincidenciaItems] = useState([]);
+  const [sinCoincidenciaTotalRemoto, setSinCoincidenciaTotalRemoto] = useState(0);
+  const [sinCoincidenciaPage, setSinCoincidenciaPage] = useState(1);
+  const [sinCoincidenciaTotal, setSinCoincidenciaTotal] = useState(0);
+  const [sinCoincidenciaTotalPages, setSinCoincidenciaTotalPages] = useState(1);
+  const [sinCoincidenciaSearch, setSinCoincidenciaSearch] = useState('');
+  const sinCoincidenciaSearchTimeoutRef = useRef(null);
+  const [sinCoincidenciaSelectedRows, setSinCoincidenciaSelectedRows] = useState(new Set());
+  const [sinCoincidenciaSelectAllGlobal, setSinCoincidenciaSelectAllGlobal] = useState(false);
+  const SIN_COINCIDENCIA_PER_PAGE = 50;
+
+  const toggleSinCoincidenciaRowSelection = (sku) => {
+    setSinCoincidenciaSelectAllGlobal(false);
+    setSinCoincidenciaSelectedRows(prev => {
+      const next = new Set(prev);
+      if (next.has(sku)) next.delete(sku);
+      else next.add(sku);
+      return next;
+    });
+  };
+
+  const toggleSinCoincidenciaSelectAll = () => {
+    setSinCoincidenciaSelectAllGlobal(false);
+    setSinCoincidenciaSelectedRows(prev => {
+      const next = new Set(prev);
+      if (sinCoincidenciaItems.length > 0 && sinCoincidenciaItems.every(it => next.has(it.pedidosya_sku))) {
+        sinCoincidenciaItems.forEach(it => next.delete(it.pedidosya_sku));
+      } else {
+        sinCoincidenciaItems.forEach(it => next.add(it.pedidosya_sku));
+      }
+      return next;
+    });
+  };
+
+  const handleSinCoincidenciaSelectAllGlobal = () => setSinCoincidenciaSelectAllGlobal(true);
+
+  const clearSinCoincidenciaSelection = () => {
+    setSinCoincidenciaSelectAllGlobal(false);
+    setSinCoincidenciaSelectedRows(new Set());
+  };
+
+  const fetchSinCoincidencia = async (pagina, searchTerm = sinCoincidenciaSearch) => {
+    setLoadingSinCoincidencia(true);
+    setSinCoincidenciaError(null);
+    try {
+      const res = await axios.get(`${API}/pedidosya/sin-coincidencia`, {
+        params: { branch_id: selectedBranchId, page: pagina, per_page: SIN_COINCIDENCIA_PER_PAGE, search: searchTerm || undefined },
+      });
+      setSinCoincidenciaItems(res.data.items);
+      setSinCoincidenciaTotalRemoto(res.data.total_catalogo_remoto);
+      setSinCoincidenciaTotal(res.data.total);
+      setSinCoincidenciaTotalPages(res.data.total_pages);
+      setSinCoincidenciaPage(pagina);
+    } catch (err) {
+      setSinCoincidenciaError(err.response?.data?.detail || 'Error al buscar productos sin coincidencia');
+    } finally {
+      setLoadingSinCoincidencia(false);
+    }
+  };
+
+  const handleSinCoincidenciaSearchChange = (value) => {
+    setSinCoincidenciaSearch(value);
+    setSinCoincidenciaSelectAllGlobal(false);
+    clearTimeout(sinCoincidenciaSearchTimeoutRef.current);
+    sinCoincidenciaSearchTimeoutRef.current = setTimeout(() => {
+      fetchSinCoincidencia(1, value);
+    }, 400);
+  };
+
+  const handleOpenSinCoincidencia = () => {
+    if (!selectedBranchId) return;
+    setShowSinCoincidenciaModal(true);
+    setSinCoincidenciaSearch('');
+    setSinCoincidenciaSelectedRows(new Set());
+    setSinCoincidenciaSelectAllGlobal(false);
+    fetchSinCoincidencia(1, '');
+  };
+
   const handleSearchChange = (value) => {
     setSearch(value);
     if (!value.trim() && selectedEstado !== 'publicado') {
@@ -579,6 +662,27 @@ const PedidosYa = () => {
       onCloseQuitarModal={closeQuitarModal}
       onConfirmQuitar={handleConfirmQuitar}
       quitarConfirmLoading={quitarConfirmLoading}
+      showSinCoincidenciaModal={showSinCoincidenciaModal}
+      sinCoincidenciaModalClosing={sinCoincidenciaModalClosing}
+      onOpenSinCoincidencia={handleOpenSinCoincidencia}
+      onCloseSinCoincidenciaModal={closeSinCoincidenciaModal}
+      loadingSinCoincidencia={loadingSinCoincidencia}
+      sinCoincidenciaError={sinCoincidenciaError}
+      sinCoincidenciaItems={sinCoincidenciaItems}
+      sinCoincidenciaTotalRemoto={sinCoincidenciaTotalRemoto}
+      sinCoincidenciaPage={sinCoincidenciaPage}
+      sinCoincidenciaTotal={sinCoincidenciaTotal}
+      sinCoincidenciaTotalPages={sinCoincidenciaTotalPages}
+      sinCoincidenciaPerPage={SIN_COINCIDENCIA_PER_PAGE}
+      onChangeSinCoincidenciaPage={fetchSinCoincidencia}
+      sinCoincidenciaSearch={sinCoincidenciaSearch}
+      onChangeSinCoincidenciaSearch={handleSinCoincidenciaSearchChange}
+      sinCoincidenciaSelectedRows={sinCoincidenciaSelectedRows}
+      sinCoincidenciaSelectAllGlobal={sinCoincidenciaSelectAllGlobal}
+      onToggleSinCoincidenciaRowSelection={toggleSinCoincidenciaRowSelection}
+      onToggleSinCoincidenciaSelectAll={toggleSinCoincidenciaSelectAll}
+      onSelectAllSinCoincidenciaGlobal={handleSinCoincidenciaSelectAllGlobal}
+      onClearSinCoincidenciaSelection={clearSinCoincidenciaSelection}
     />
   );
 };

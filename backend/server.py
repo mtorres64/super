@@ -33,6 +33,8 @@ import random
 import smtplib
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
+import unicodedata
+from rapidfuzz import fuzz, process as fuzz_process
 from afip import AfipService, encrypt_private_key, decrypt_private_key, extract_p12
 
 ROOT_DIR = Path(__file__).parent
@@ -8190,6 +8192,22 @@ async def _pedidosya_fetch_catalog_skus(cfg: dict, token: str, vendor_id: str) -
         _pedidosya_catalog_cache[key] = (time.monotonic(), data)
         return data
 
+def _pedidosya_nombre_producto(product: dict) -> Optional[str]:
+    """Nombre legible de un producto del catálogo remoto de PedidosYa. El campo "title" viene vacío en
+    la práctica (al menos en producción) — el nombre real está en "translations", un objeto por idioma/
+    país (ej. {"es_AR": "...", "es_BO": "...", ...}). Preferimos es_AR (todas las empresas que usan esta
+    integración son de Argentina) y si no está, cualquier otra traducción disponible."""
+    titulo = (product.get("title") or "").strip()
+    if titulo:
+        return titulo
+    traducciones = product.get("translations") or {}
+    if traducciones.get("es_AR"):
+        return traducciones["es_AR"]
+    for valor in traducciones.values():
+        if valor:
+            return valor
+    return None
+
 def _pedidosya_primer_imagen(product: dict) -> Optional[str]:
     """Saca la URL de la primera imagen de un producto del catálogo de PedidosYa (campo "images"),
     tolerando que cada elemento sea directamente una URL o un objeto con la URL adentro."""
@@ -8205,15 +8223,20 @@ def _pedidosya_primer_imagen(product: dict) -> Optional[str]:
 async def _pedidosya_fetch_catalog_skus_raw(cfg: dict, token: str, vendor_id: str) -> tuple:
     """Trae del catálogo remoto de PedidosYa los SKUs/códigos de barra de ese vendor.
 
-    Devuelve (existentes, activos, precios, imagenes). "existentes" son TODOS los SKUs que PedidosYa
-    ya conoce para este vendor (estén activos o no) — la API de catálogo solo permite ACTUALIZAR
-    productos que PedidosYa ya tiene cargados, nunca crearlos, así que esto es lo que determina si se
-    puede publicar un producto desde acá. "activos" es el subconjunto que hoy está activo en la tienda."""
+    Devuelve (existentes, activos, precios, imagenes, nombres, productos). "existentes" son TODOS los
+    SKUs que PedidosYa ya conoce para este vendor (estén activos o no) — la API de catálogo solo permite
+    ACTUALIZAR productos que PedidosYa ya tiene cargados, nunca crearlos, así que esto es lo que
+    determina si se puede publicar un producto desde acá. "activos" es el subconjunto que hoy está
+    activo en la tienda. "productos" es la lista cruda (uno por producto remoto, sin aplanar por sku/
+    barcode) — la usa el matcheo por nombre de /pedidosya/sin-coincidencia, que necesita saber qué
+    SKUs pertenecen a un mismo producto remoto en vez de solo el set aplanado."""
     base_url = _pedidosya_base_url(cfg.get("environment", "production"))
     existentes = set()
     activos = set()
     precios = {}
     imagenes = {}
+    nombres = {}
+    productos = []
 
     def _merge(catalog_data: dict) -> None:
         for p in catalog_data.get("products", []):
@@ -8229,6 +8252,18 @@ async def _pedidosya_fetch_catalog_skus_raw(cfg: dict, token: str, vendor_id: st
             if imagen:
                 for s in skus:
                     imagenes[s] = imagen
+            titulo = _pedidosya_nombre_producto(p)
+            if titulo:
+                for s in skus:
+                    nombres[s] = titulo
+            productos.append({
+                "sku": p.get("sku"),
+                "barcodes": list(p.get("barcodes") or []),
+                "title": titulo,
+                "price": precio,
+                "active": bool(p.get("active")),
+                "image": imagen,
+            })
 
     async with httpx.AsyncClient() as client_http:
         async def _fetch_page(page: int) -> dict:
@@ -8266,7 +8301,7 @@ async def _pedidosya_fetch_catalog_skus_raw(cfg: dict, token: str, vendor_id: st
             for catalog_data in resultados:
                 _merge(catalog_data)
 
-    return existentes, activos, precios, imagenes
+    return existentes, activos, precios, imagenes, nombres, productos
 
 
 pedidosya_router = APIRouter(prefix="/api/pedidosya")
@@ -8365,7 +8400,7 @@ async def _pedidosya_build_catalog_items(empresa_id: str, branch_id: str, search
     cfg = await _get_pedidosya_config_or_400(empresa_id)
     vendor_id = _pedidosya_vendor_id(cfg, branch_id)
     token = await _get_pedidosya_token(empresa_id, cfg)
-    skus_existentes, skus_activos, precios_pedidosya, imagenes_pedidosya = await _pedidosya_fetch_catalog_skus(cfg, token, vendor_id)
+    skus_existentes, skus_activos, precios_pedidosya, imagenes_pedidosya, _, _ = await _pedidosya_fetch_catalog_skus(cfg, token, vendor_id)
 
     query = _pedidosya_build_products_query(empresa_id, search, category_id, kind, product_ids)
     products = await db.products.find(query).to_list(None)
@@ -8473,6 +8508,216 @@ async def _pedidosya_build_catalog_items(empresa_id: str, branch_id: str, search
 
     return all_items
 
+_PEDIDOSYA_UNIDAD_RE = re.compile(
+    r'(\d+(?:[.,]\d+)?)\s*(ML|MLS|CC|CM3|LTS?|LTRS?|LITROS?|L|GRS?|GRAMOS?|G|KGS?|KILOS?|KG|UNIDADES?|UNID|UNI|UN)\b'
+)
+_PEDIDOSYA_UNIDAD_CANON = {
+    'ML': 'ML', 'MLS': 'ML', 'CC': 'ML', 'CM3': 'ML',
+    'LT': 'LT', 'LTS': 'LT', 'LTR': 'LT', 'LTRS': 'LT', 'LITRO': 'LT', 'LITROS': 'LT', 'L': 'LT',
+    'GR': 'GR', 'GRS': 'GR', 'GRAMO': 'GR', 'GRAMOS': 'GR', 'G': 'GR',
+    'KG': 'KG', 'KGS': 'KG', 'KILO': 'KG', 'KILOS': 'KG',
+    'UN': 'UN', 'UNI': 'UN', 'UNID': 'UN', 'UNIDAD': 'UN', 'UNIDADES': 'UN',
+}
+
+def _pedidosya_normalizar_nombre(texto: Optional[str]) -> str:
+    """Normaliza un nombre de producto para comparar por texto: sin acentos, en mayúsculas, sin
+    símbolos sueltos. Es la base tanto de la comparación por similitud (rapidfuzz) como de la
+    detección de tamaño/gramaje de _pedidosya_extraer_tamanio."""
+    if not texto:
+        return ""
+    texto = unicodedata.normalize('NFKD', texto)
+    texto = ''.join(c for c in texto if not unicodedata.combining(c))
+    texto = texto.upper()
+    texto = re.sub(r'[^A-Z0-9,\.\s]', ' ', texto)
+    texto = re.sub(r'\s+', ' ', texto).strip()
+    return texto
+
+def _pedidosya_extraer_tamanio(nombre_normalizado: str) -> Optional[tuple]:
+    """Busca un patrón cantidad+unidad (ej. "900CC", "1.5LT", "43GR") en el nombre ya normalizado.
+
+    Dos productos pueden tener nombres de texto casi idénticos (misma marca, mismas palabras) pero ser
+    presentaciones distintas — "ACEITE COCINERO X900ML" no es "ACEITE COCINERO X1,5LTS". La similitud
+    de texto sola los confundiría, así que esto se usa para premiar cuando el tamaño coincide y penalizar
+    cuando no. Litros y kilos se pasan a mililitros/gramos para poder comparar "1.5LT" con "1500ML"."""
+    match = _PEDIDOSYA_UNIDAD_RE.search(nombre_normalizado)
+    if not match:
+        return None
+    unidad = _PEDIDOSYA_UNIDAD_CANON.get(match.group(2))
+    if not unidad:
+        return None
+    try:
+        cantidad = round(float(match.group(1).replace(',', '.')), 3)
+    except ValueError:
+        return None
+    if unidad == 'LT':
+        return (cantidad * 1000, 'ML')
+    if unidad == 'KG':
+        return (cantidad * 1000, 'GR')
+    return (cantidad, unidad)
+
+_PEDIDOSYA_STOPWORDS_NOMBRE = {
+    'DE', 'DEL', 'LA', 'EL', 'LOS', 'LAS', 'Y', 'CON', 'SIN', 'A', 'AL', 'EN', 'PARA', 'POR',
+    'SABOR', 'TIPO', 'UN', 'UNA', 'SU', 'ES',
+}
+
+def _pedidosya_tokens_significativos(nombre_normalizado: str) -> set:
+    """Palabras "de peso" de un nombre ya normalizado: sin artículos/preposiciones ni palabras de 1-2
+    letras, que no aportan nada para decidir si dos nombres son el mismo producto (cualquier nombre
+    tiene "DE"/"CON"/"X", eso no dice nada)."""
+    tokens = nombre_normalizado.replace(',', ' ').replace('.', ' ').split()
+    return {t for t in tokens if len(t) >= 3 and t not in _PEDIDOSYA_STOPWORDS_NOMBRE and not t.isdigit()}
+
+def _pedidosya_mejores_coincidencias(nombre_remoto: Optional[str], candidatos: list, top_n: int = 3) -> list:
+    """De los productos candidatos (del sistema, todavía sin coincidencia en PedidosYa), busca los que
+    más se parecen por nombre a un producto del catálogo remoto.
+
+    La similitud de texto sola (ej. rapidfuzz.WRatio) no alcanza: dos nombres completamente distintos
+    pueden tener una similitud de caracteres alta por pura casualidad de longitud/letras en común (ej.
+    "Postre En Polvo Godet..." vs "Aceite De Oliva" da un WRatio engañosamente alto por el partial-ratio
+    interno de WRatio, sin que compartan ninguna palabra real). Para evitar sugerir así con falsa
+    confianza, primero se exige que compartan al menos una palabra "de peso" (marca o sustantivo — ver
+    _pedidosya_tokens_significativos), exacta o con una sola letra de diferencia (abreviatura/typo).
+    Recién entre los que pasan ese filtro se puntúa combinando similitud de texto completo con la
+    proporción de palabras en común, y se ajusta por tamaño/gramaje (_pedidosya_extraer_tamanio) para no
+    confundir presentaciones distintas del mismo producto."""
+    nombre_norm = _pedidosya_normalizar_nombre(nombre_remoto)
+    if not nombre_norm or not candidatos:
+        return []
+    tamanio_remoto = _pedidosya_extraer_tamanio(nombre_norm)
+    tokens_remoto = _pedidosya_tokens_significativos(nombre_norm)
+    if not tokens_remoto:
+        return []
+
+    plausibles = []
+    for candidato in candidatos:
+        tokens_candidato = candidato["_tokens"]
+        if tokens_remoto & tokens_candidato:
+            plausibles.append(candidato)
+        elif any(fuzz.ratio(tr, tc) >= 88 for tr in tokens_remoto for tc in tokens_candidato):
+            plausibles.append(candidato)
+    if not plausibles:
+        return []
+
+    resultados = []
+    for candidato in plausibles:
+        tokens_candidato = candidato["_tokens"]
+        compartidos = tokens_remoto & tokens_candidato
+        proporcion_comun = 100 * len(compartidos) / max(1, len(tokens_remoto | tokens_candidato))
+        texto = fuzz.WRatio(nombre_norm, candidato["_nombre_norm"])
+        # Más peso a la proporción de palabras en común que al texto completo: dos nombres pueden
+        # parecerse mucho letra por letra sin ser el mismo producto, pero compartir varias palabras de
+        # peso (marca + sustantivo) sí es una señal fuerte de que sí lo son.
+        score = 0.4 * texto + 0.6 * proporcion_comun
+        tamanio_candidato = candidato["_tamanio"]
+        if tamanio_remoto and tamanio_candidato:
+            score = min(100, score + 8) if tamanio_remoto == tamanio_candidato else score - 22
+        resultados.append({
+            "product_id": candidato["id"],
+            "nombre": candidato["nombre"],
+            "sku": candidato.get("sku"),
+            "codigo_barras": candidato.get("codigo_barras"),
+            "categoria_id": candidato.get("categoria_id"),
+            "precio_sucursal": candidato.get("precio_sucursal"),
+            "score": round(max(0, min(100, score))),
+        })
+    resultados.sort(key=lambda r: r["score"], reverse=True)
+    return [r for r in resultados if r["score"] >= 40][:top_n]
+
+@pedidosya_router.get("/sin-coincidencia")
+async def get_pedidosya_sin_coincidencia(
+    branch_id: str = Query(...),
+    page: int = Query(1, ge=1),
+    per_page: int = Query(50, ge=1, le=200),
+    search: Optional[str] = Query(None),
+    user: User = Depends(require_modulo("pedidosya")),
+):
+    """Productos del catálogo remoto de PedidosYa que no matchean con ningún producto del sistema por
+    código de barras — típicamente porque quien los cargó en el portal de PedidosYa los buscó por
+    nombre y pudo haber elegido una coincidencia aproximada en vez del producto real (de ahí que de más
+    de mil productos remotos, bastantes menos terminen cruzando por código). Para cada uno se sugieren
+    los productos del sistema más parecidos por nombre, entre los que tampoco están matcheados/
+    publicados todavía (si un candidato ya matcheó con otro producto remoto no tiene sentido
+    sugerirlo de nuevo acá)."""
+    branch = await db.branches.find_one({"id": branch_id, "empresa_id": user.empresa_id})
+    if not branch:
+        raise HTTPException(status_code=404, detail="Sucursal no encontrada")
+
+    cfg = await _get_pedidosya_config_or_400(user.empresa_id)
+    vendor_id = _pedidosya_vendor_id(cfg, branch_id)
+    token = await _get_pedidosya_token(user.empresa_id, cfg)
+    skus_existentes, _, _, _, _, productos_remotos = await _pedidosya_fetch_catalog_skus(cfg, token, vendor_id)
+
+    productos_locales = await db.products.find(
+        {"empresa_id": user.empresa_id, "activo": True},
+        {"id": 1, "nombre": 1, "sku": 1, "codigo_barras": 1, "categoria_id": 1, "precio": 1},
+    ).to_list(None)
+    bps_candidatos = await db.branch_products.find(
+        {"product_id": {"$in": [p.get("id") for p in productos_locales]}, "branch_id": branch_id, "empresa_id": user.empresa_id},
+        {"product_id": 1, "precio": 1},
+    ).to_list(None)
+    precio_sucursal_map = {bp["product_id"]: bp.get("precio") for bp in bps_candidatos}
+
+    local_sku_map = {}
+    candidatos = []
+    for p in productos_locales:
+        sku_local = _pedidosya_sku(p.get("codigo_barras"))
+        if sku_local:
+            local_sku_map[sku_local] = p
+        if not sku_local or sku_local not in skus_existentes:
+            nombre_norm = _pedidosya_normalizar_nombre(p.get("nombre"))
+            if not nombre_norm:
+                continue
+            candidatos.append({
+                "id": p.get("id"),
+                "nombre": p.get("nombre"),
+                "sku": p.get("sku"),
+                "codigo_barras": p.get("codigo_barras"),
+                "categoria_id": p.get("categoria_id"),
+                "precio_sucursal": precio_sucursal_map.get(p.get("id"), p.get("precio")),
+                "_nombre_norm": nombre_norm,
+                "_tamanio": _pedidosya_extraer_tamanio(nombre_norm),
+                "_tokens": _pedidosya_tokens_significativos(nombre_norm),
+            })
+
+    busqueda = (search or "").strip().lower()
+    sin_coincidencia = []
+    for rp in productos_remotos:
+        claves = [k for k in [rp["sku"]] + rp["barcodes"] if k]
+        if any(k in local_sku_map for k in claves):
+            continue
+        if busqueda:
+            texto = f"{rp['title']} {rp['sku'] or ''} {' '.join(rp['barcodes'])}".lower()
+            if busqueda not in texto:
+                continue
+        sin_coincidencia.append(rp)
+
+    items = [{
+        "pedidosya_sku": rp["sku"],
+        "pedidosya_nombre": rp["title"],
+        "pedidosya_precio": rp["price"],
+        "pedidosya_activo": rp["active"],
+        "pedidosya_imagen": rp["image"],
+        "pedidosya_codigos_barras": rp["barcodes"],
+        "sugerencias": _pedidosya_mejores_coincidencias(rp["title"], candidatos, top_n=1),
+    } for rp in sin_coincidencia]
+
+    # Los más "resolubles" primero: con la mejor sugerencia arriba de todo.
+    items.sort(key=lambda it: -(it["sugerencias"][0]["score"] if it["sugerencias"] else -1))
+
+    total = len(items)
+    skip = (page - 1) * per_page
+    items_pagina = items[skip: skip + per_page]
+
+    return {
+        "items": items_pagina,
+        "total": total,
+        "page": page,
+        "per_page": per_page,
+        "total_pages": max(1, -(-total // per_page)),
+        "total_catalogo_remoto": len(productos_remotos),
+        "vendor_id": vendor_id,
+    }
+
 @pedidosya_router.get("/productos")
 async def get_pedidosya_productos(
     branch_id: str = Query(...),
@@ -8578,7 +8823,7 @@ async def _pedidosya_catalog_update(empresa_id: str, branch_id: str, product_id:
     base_url = _pedidosya_base_url(cfg.get("environment", "production"))
 
     sku = _pedidosya_sku(product["codigo_barras"])
-    skus_existentes, _, precios_pedidosya, _ = await _pedidosya_fetch_catalog_skus(cfg, token, vendor_id)
+    skus_existentes, _, precios_pedidosya, _, _, _ = await _pedidosya_fetch_catalog_skus(cfg, token, vendor_id)
     if sku not in skus_existentes:
         raise HTTPException(
             status_code=400,
@@ -8716,7 +8961,7 @@ async def _pedidosya_alta_bulk_core(empresa_id: str, branch_id: str, aplicar_a_t
     vendor_id = _pedidosya_vendor_id(cfg, branch_id)
     token = await _get_pedidosya_token(empresa_id, cfg)
     base_url = _pedidosya_base_url(cfg.get("environment", "production"))
-    skus_existentes, _, _, _ = await _pedidosya_fetch_catalog_skus(cfg, token, vendor_id)
+    skus_existentes, _, _, _, _, _ = await _pedidosya_fetch_catalog_skus(cfg, token, vendor_id)
 
     if aplicar_a_todos:
         query = _pedidosya_build_products_query(empresa_id, search, category_id, kind)
@@ -8853,7 +9098,7 @@ async def actualizar_precio_pedidosya_bulk(data: PedidosYaBulkPrecioRequest, req
     vendor_id = _pedidosya_vendor_id(cfg, data.branch_id)
     token = await _get_pedidosya_token(user.empresa_id, cfg)
     base_url = _pedidosya_base_url(cfg.get("environment", "production"))
-    skus_existentes, skus_activos, precios_pedidosya, _ = await _pedidosya_fetch_catalog_skus(cfg, token, vendor_id)
+    skus_existentes, skus_activos, precios_pedidosya, _, _, _ = await _pedidosya_fetch_catalog_skus(cfg, token, vendor_id)
 
     if data.aplicar_a_todos:
         query = _pedidosya_build_products_query(user.empresa_id, data.search, data.category_id, data.kind)
@@ -9010,7 +9255,7 @@ async def actualizar_precio_absoluto_pedidosya_bulk(data: PedidosYaPrecioAbsolut
     vendor_id = _pedidosya_vendor_id(cfg, data.branch_id)
     token = await _get_pedidosya_token(user.empresa_id, cfg)
     base_url = _pedidosya_base_url(cfg.get("environment", "production"))
-    skus_existentes, _, precios_pedidosya, _ = await _pedidosya_fetch_catalog_skus(cfg, token, vendor_id)
+    skus_existentes, _, precios_pedidosya, _, _, _ = await _pedidosya_fetch_catalog_skus(cfg, token, vendor_id)
 
     product_ids = [it.product_id for it in data.items]
     precio_by_pid = {it.product_id: it.precio for it in data.items}
@@ -9123,7 +9368,7 @@ async def toggle_pedidosya_producto_bulk(data: PedidosYaBulkToggleRequest, user:
     vendor_id = _pedidosya_vendor_id(cfg, data.branch_id)
     token = await _get_pedidosya_token(user.empresa_id, cfg)
     base_url = _pedidosya_base_url(cfg.get("environment", "production"))
-    skus_existentes, skus_activos, _, _ = await _pedidosya_fetch_catalog_skus(cfg, token, vendor_id)
+    skus_existentes, skus_activos, _, _, _, _ = await _pedidosya_fetch_catalog_skus(cfg, token, vendor_id)
 
     if data.aplicar_a_todos:
         query = _pedidosya_build_products_query(user.empresa_id, data.search, data.category_id, data.kind)
