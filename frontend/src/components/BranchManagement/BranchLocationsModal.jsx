@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import axios from 'axios';
 import { toast } from 'sonner';
-import { X, Plus, Trash2, Copy, MapPin, AlertTriangle } from 'lucide-react';
+import { X, Plus, Trash2, Copy, MapPin, AlertTriangle, Check, Loader2 } from 'lucide-react';
 import { API } from '../../App';
 
 const emptyNew = () => ({ codigo: '', descripcion: '', etiquetas: [] });
@@ -49,6 +49,7 @@ const BranchLocationsModal = ({ branch, branches, closing, onClose, onChange }) 
   const [newLoc, setNewLoc] = useState(emptyNew());
   const [creating, setCreating] = useState(false);
   const [savingId, setSavingId] = useState(null);
+  const [savedId, setSavedId] = useState(null);
   const [deletingId, setDeletingId] = useState(null);
   const [copySourceId, setCopySourceId] = useState('');
   const [confirmingCopy, setConfirmingCopy] = useState(false);
@@ -101,6 +102,8 @@ const BranchLocationsModal = ({ branch, branches, closing, onClose, onChange }) 
       });
       setLocations(prev => prev.map(l => l.id === id ? res.data : l));
       onChange?.();
+      setSavedId(id);
+      setTimeout(() => setSavedId(current => current === id ? null : current), 1500);
     } catch (error) {
       toast.error(error.response?.data?.detail || 'Error al guardar la ubicación');
       fetchLocations();
@@ -160,6 +163,9 @@ const BranchLocationsModal = ({ branch, branches, closing, onClose, onChange }) 
             <X className="w-5 h-5" />
           </button>
         </div>
+        <p className="text-xs text-gray-400 -mt-2 mb-4 flex items-center gap-1">
+          <Check className="w-3.5 h-3.5" /> Los cambios se guardan automáticamente
+        </p>
 
         {otherBranches.length > 0 && (
           <div className="mb-4 border border-gray-200 rounded-lg p-3 bg-gray-50 flex-shrink-0">
@@ -243,10 +249,10 @@ const BranchLocationsModal = ({ branch, branches, closing, onClose, onChange }) 
           ) : (
             <table className="w-full text-sm table-fixed">
               <colgroup>
-                <col style={{ width: '16%' }} />
-                <col style={{ width: '38%' }} />
-                <col style={{ width: '38%' }} />
-                <col style={{ width: '8%' }} />
+                <col style={{ width: '15%' }} />
+                <col style={{ width: '37%' }} />
+                <col style={{ width: '37%' }} />
+                <col style={{ width: '11%' }} />
               </colgroup>
               <thead className="bg-gray-50 border-b border-gray-100 sticky top-0">
                 <tr>
@@ -285,16 +291,25 @@ const BranchLocationsModal = ({ branch, branches, closing, onClose, onChange }) 
                         onChange={(tags) => { updateLocal(loc.id, 'etiquetas', tags); persistLocation(loc.id, { etiquetas: tags }); }}
                       />
                     </td>
-                    <td className="px-2 py-1.5 text-center align-top">
-                      <button
-                        type="button"
-                        onClick={() => handleDelete(loc)}
-                        disabled={deletingId === loc.id}
-                        className="text-red-400 hover:text-red-600 mt-1.5"
-                        title="Eliminar ubicación"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
+                    <td className="px-2 py-1.5 align-top">
+                      <div className="flex items-center justify-center gap-1.5 mt-1.5">
+                        <span className="w-4 h-4 flex items-center justify-center" title={savingId === loc.id ? 'Guardando...' : savedId === loc.id ? 'Guardado' : ''}>
+                          {savingId === loc.id ? (
+                            <Loader2 className="w-3.5 h-3.5 text-gray-400 animate-spin" />
+                          ) : savedId === loc.id ? (
+                            <Check className="w-3.5 h-3.5 text-green-500" />
+                          ) : null}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleDelete(loc)}
+                          disabled={deletingId === loc.id}
+                          className="text-red-400 hover:text-red-600"
+                          title="Eliminar ubicación"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}
