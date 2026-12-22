@@ -53,6 +53,8 @@ const PedidosYa = () => {
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [total, setTotal] = useState(0);
+  const [preciosActualizadoEn, setPreciosActualizadoEn] = useState(null);
+  const [refrescandoPrecios, setRefrescandoPrecios] = useState(false);
   const perPage = 15;
   const [togglingId, setTogglingId] = useState(null);
   const [updatingPrecioId, setUpdatingPrecioId] = useState(null);
@@ -198,7 +200,21 @@ const PedidosYa = () => {
     }));
     setTotal(data.total);
     setTotalPages(data.total_pages);
+    setPreciosActualizadoEn(data.precios_actualizado_en || null);
   }, []);
+
+  const handleRefrescarPrecios = useCallback(async () => {
+    if (!selectedBranchId) return;
+    setRefrescandoPrecios(true);
+    try {
+      const res = await axios.post(`${API}/pedidosya/catalogo/refrescar-precios`, null, { params: { branch_id: selectedBranchId } });
+      toast.success(res.data.mensaje || 'Refresco de precios solicitado.');
+    } catch (err) {
+      toast.error(err.response?.data?.detail || 'Error al pedir el refresco de precios');
+    } finally {
+      setRefrescandoPrecios(false);
+    }
+  }, [selectedBranchId]);
 
   // Prefetch en 2do plano de la página siguiente. Guarda a lo sumo una, pisando cualquier otra pendiente.
   const prefetchNextPage = useCallback((branchId, currentPage, totalPagesVal, searchVal, categoryId, kindVal, estadoVal, enCatalogoVal, alertaVal) => {
@@ -622,6 +638,9 @@ const PedidosYa = () => {
       totalPages={totalPages}
       total={total}
       perPage={perPage}
+      preciosActualizadoEn={preciosActualizadoEn}
+      refrescandoPrecios={refrescandoPrecios}
+      onRefrescarPrecios={handleRefrescarPrecios}
       togglingId={togglingId}
       onToggleProducto={handleToggleProducto}
       updatingPrecioId={updatingPrecioId}

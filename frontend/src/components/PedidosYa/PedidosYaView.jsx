@@ -105,6 +105,16 @@ function calcPrecioSugerencia(precioSucursal, margen) {
   return Math.round(base * (1 + m / 100) * 100) / 100;
 }
 
+function formatHaceTiempo(fechaIso) {
+  if (!fechaIso) return null;
+  const minutos = Math.max(0, Math.round((Date.now() - new Date(fechaIso).getTime()) / 60000));
+  if (minutos < 1) return 'recién';
+  if (minutos < 60) return `hace ${minutos} min`;
+  const horas = Math.round(minutos / 60);
+  if (horas < 24) return `hace ${horas} h`;
+  return `hace ${Math.round(horas / 24)} d`;
+}
+
 // Celdas (<td>) de la mejor coincidencia para una fila de la tabla de "sin coincidencia": se arman
 // como celdas sueltas (no un <div>/grid aparte) para que el navegador alinee las columnas con el
 // resto de la tabla de forma nativa, en vez de tener que sincronizar anchos a mano entre el header
@@ -272,6 +282,7 @@ const PedidosYaView = ({
   selectedEnCatalogo, setSelectedEnCatalogo,
   selectedAlerta, setSelectedAlerta,
   page, setPage, totalPages, total, perPage,
+  preciosActualizadoEn, refrescandoPrecios, onRefrescarPrecios,
   togglingId, onToggleProducto, updatingPrecioId, onUpdatePrecioPedidosYa, categories,
   updatingPrecioAltaId, onUpdatePrecioAlta, onUpdateMargen,
   exportingProductos, onExportProductos,
@@ -461,6 +472,19 @@ const PedidosYaView = ({
               </div>
             );
           })()}
+          {configCompleta && selectedBranchId && (
+            <div className="flex items-center gap-1.5 text-xs text-gray-400" title="Precio de lista de PedidosYa, independiente de promociones activas; se refresca solo cada algunas horas">
+              <span>Precios {formatHaceTiempo(preciosActualizadoEn) || 'sin refrescar aún'}</span>
+              <button
+                type="button"
+                onClick={onRefrescarPrecios}
+                disabled={refrescandoPrecios}
+                className="underline hover:text-gray-600 disabled:opacity-50"
+              >
+                {refrescandoPrecios ? 'refrescando…' : 'refrescar'}
+              </button>
+            </div>
+          )}
           {configCompleta && selectedBranchId && (
             <div className="flex items-center gap-2 md:ml-auto hidden md:flex">
               <button

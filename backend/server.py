@@ -8304,6 +8304,131 @@ async def _pedidosya_fetch_catalog_skus_raw(cfg: dict, token: str, vendor_id: st
     return existentes, activos, precios, imagenes, nombres, productos
 
 
+# El GET de /catalog (arriba) devuelve el precio ya descontado por una promo activa en PedidosYa, no el
+# precio de lista (confirmado por soporte de PedidosYa, dic/2026). Para precio/margen usamos en cambio el
+# endpoint Export Product Catalog, que es asíncrono: se dispara acá, el resultado llega después por
+# webhook (pedidosya_webhook, más abajo) y queda cacheado en pedidosya_catalog_prices. El request del
+# usuario nunca espera ese webhook: siempre lee el último valor cacheado y dispara un refresco en
+# background si está viejo.
+_PEDIDOSYA_LIST_PRICE_TTL = timedelta(hours=6)
+
+# asyncio solo guarda una referencia débil a una task "fire-and-forget": sin esto el garbage collector
+# puede cancelarla a mitad de camino. Guardamos una referencia fuerte hasta que termina.
+_pedidosya_background_tasks: set = set()
+
+def _pedidosya_run_in_background(coro) -> None:
+    task = asyncio.create_task(coro)
+    _pedidosya_background_tasks.add(task)
+    task.add_done_callback(_pedidosya_background_tasks.discard)
+
+async def _pedidosya_request_catalog_export(empresa_id: str, cfg: dict, token: str, vendor_id: str) -> None:
+    """Dispara un export de catálogo (fire-and-forget) y registra el job para poder correlacionarlo
+    cuando llegue el webhook con el resultado."""
+    base_url = _pedidosya_base_url(cfg.get("environment", "production"))
+    try:
+        async with httpx.AsyncClient() as client_http:
+            resp = await client_http.post(
+                f"{base_url}/v2/chains/{cfg['chain_id']}/vendors/{vendor_id}/catalog/export",
+                headers={"Authorization": f"Bearer {token}"},
+                timeout=20,
+            )
+        if resp.status_code not in (200, 201, 202):
+            logger.warning(f"PedidosYa export catalog falló ({resp.status_code}) para vendor {vendor_id}: {resp.text[:300]}")
+            return
+        job_id = resp.json().get("job_id")
+    except Exception as e:
+        logger.warning(f"Error pidiendo export de catálogo a PedidosYa (vendor {vendor_id}): {e}")
+        return
+    if not job_id:
+        return
+    await db.pedidosya_catalog_exports.insert_one({
+        "id": str(uuid.uuid4()),
+        "empresa_id": empresa_id,
+        "chain_id": cfg["chain_id"],
+        "vendor_id": vendor_id,
+        "environment": cfg.get("environment", "production"),
+        "job_id": job_id,
+        "status": "pending",
+        "requested_at": datetime.now(timezone.utc),
+        "completed_at": None,
+    })
+
+def _pedidosya_parse_catalog_export(content: bytes, content_type: str) -> dict:
+    """Parsea el archivo que devuelve el download_url del export a {sku: price}.
+
+    Formato exacto todavía no confirmado contra PedidosYa real (a validar en sandbox): probamos primero
+    JSON con la misma forma que el GET de /catalog (lista "products" con sku/barcodes/price), y si no,
+    CSV con columnas sku/barcode/price."""
+    texto = content.decode("utf-8-sig", errors="replace")
+    if "json" in (content_type or "") or texto.lstrip().startswith(("{", "[")):
+        data = json.loads(texto)
+        productos = data.get("products", data) if isinstance(data, dict) else data
+        precios = {}
+        for p in productos or []:
+            precio = p.get("price")
+            if precio is None:
+                continue
+            for s in [s for s in [p.get("sku")] + list(p.get("barcodes") or []) if s]:
+                precios[s] = precio
+        return precios
+
+    precios = {}
+    reader = csv.DictReader(io.StringIO(texto))
+    for row in reader:
+        precio = row.get("price") or row.get("precio")
+        sku = row.get("sku") or row.get("barcode") or row.get("codigo")
+        if sku and precio not in (None, ""):
+            try:
+                precios[sku] = float(precio)
+            except ValueError:
+                continue
+    return precios
+
+async def _pedidosya_process_catalog_export_result(export_job: dict, download_url: str) -> None:
+    """Descarga y procesa el resultado de un export ya terminado, y actualiza el cache de precios."""
+    try:
+        async with httpx.AsyncClient() as client_http:
+            resp = await client_http.get(download_url, timeout=60)
+        resp.raise_for_status()
+        precios = _pedidosya_parse_catalog_export(resp.content, resp.headers.get("content-type", ""))
+    except Exception as e:
+        logger.warning(f"Error procesando export de catálogo de PedidosYa (job {export_job.get('job_id')}): {e}")
+        await db.pedidosya_catalog_exports.update_one({"id": export_job["id"]}, {"$set": {"status": "failed"}})
+        return
+
+    now = datetime.now(timezone.utc)
+    await db.pedidosya_catalog_prices.update_one(
+        {"empresa_id": export_job["empresa_id"], "vendor_id": export_job["vendor_id"]},
+        {"$set": {"precios": precios, "updated_at": now}},
+        upsert=True,
+    )
+    await db.pedidosya_catalog_exports.update_one(
+        {"id": export_job["id"]},
+        {"$set": {"status": "completed", "completed_at": now}},
+    )
+
+async def _pedidosya_fetch_list_prices(empresa_id: str, cfg: dict, token: str, vendor_id: str) -> tuple:
+    """Precio de lista cacheado (resultado del último export procesado) para este vendor.
+
+    Devuelve (precios, updated_at). Si no hay cache o está vencido dispara un refresco en background
+    (no bloquea este request) y devuelve igual lo último que haya, aunque esté viejo o vacío."""
+    cached = await db.pedidosya_catalog_prices.find_one({"empresa_id": empresa_id, "vendor_id": vendor_id})
+    updated_at = cached.get("updated_at") if cached else None
+    vencido = updated_at is None or (datetime.now(timezone.utc) - updated_at.replace(tzinfo=timezone.utc)) > _PEDIDOSYA_LIST_PRICE_TTL
+
+    pending = await db.pedidosya_catalog_exports.find_one({
+        "empresa_id": empresa_id, "vendor_id": vendor_id, "status": "pending",
+    })
+    if vencido and not pending:
+        _pedidosya_run_in_background(_pedidosya_request_catalog_export(empresa_id, cfg, token, vendor_id))
+
+    return (cached.get("precios", {}) if cached else {}), updated_at
+
+async def _pedidosya_list_prices_updated_at(empresa_id: str, vendor_id: str) -> Optional[datetime]:
+    cached = await db.pedidosya_catalog_prices.find_one({"empresa_id": empresa_id, "vendor_id": vendor_id})
+    return cached.get("updated_at") if cached else None
+
+
 pedidosya_router = APIRouter(prefix="/api/pedidosya")
 
 @pedidosya_router.get("/config")
@@ -8400,7 +8525,8 @@ async def _pedidosya_build_catalog_items(empresa_id: str, branch_id: str, search
     cfg = await _get_pedidosya_config_or_400(empresa_id)
     vendor_id = _pedidosya_vendor_id(cfg, branch_id)
     token = await _get_pedidosya_token(empresa_id, cfg)
-    skus_existentes, skus_activos, precios_pedidosya, imagenes_pedidosya, _, _ = await _pedidosya_fetch_catalog_skus(cfg, token, vendor_id)
+    skus_existentes, skus_activos, _, imagenes_pedidosya, _, _ = await _pedidosya_fetch_catalog_skus(cfg, token, vendor_id)
+    precios_pedidosya, _precios_updated_at = await _pedidosya_fetch_list_prices(empresa_id, cfg, token, vendor_id)
 
     query = _pedidosya_build_products_query(empresa_id, search, category_id, kind, product_ids)
     products = await db.products.find(query).to_list(None)
@@ -8747,6 +8873,7 @@ async def get_pedidosya_productos(
     total = len(all_items)
     skip = (page - 1) * per_page
     items = all_items[skip: skip + per_page]
+    precios_actualizado_en = await _pedidosya_list_prices_updated_at(user.empresa_id, vendor_id)
 
     return {
         "items": items,
@@ -8755,7 +8882,27 @@ async def get_pedidosya_productos(
         "per_page": per_page,
         "total_pages": max(1, -(-total // per_page)),
         "vendor_id": vendor_id,
+        "precios_actualizado_en": precios_actualizado_en,
     }
+
+@pedidosya_router.post("/catalogo/refrescar-precios")
+async def refrescar_precios_pedidosya(
+    branch_id: str = Query(...),
+    user: User = Depends(require_modulo("pedidosya")),
+):
+    """Dispara a demanda un export de catálogo para refrescar el precio de lista cacheado de esta
+    sucursal (en vez de esperar al ciclo periódico de refresco) — útil justo después de cargar/sacar
+    una promo en el portal de PedidosYa. El resultado llega después por webhook, no es inmediato."""
+    cfg = await _get_pedidosya_config_or_400(user.empresa_id)
+    vendor_id = _pedidosya_vendor_id(cfg, branch_id)
+    token = await _get_pedidosya_token(user.empresa_id, cfg)
+    pending = await db.pedidosya_catalog_exports.find_one({
+        "empresa_id": user.empresa_id, "vendor_id": vendor_id, "status": "pending",
+    })
+    if pending:
+        return {"ok": True, "mensaje": "Ya hay un refresco de precios en curso, esperá a que termine."}
+    await _pedidosya_request_catalog_export(user.empresa_id, cfg, token, vendor_id)
+    return {"ok": True, "mensaje": "Refresco de precios solicitado. Puede tardar unos minutos en reflejarse."}
 
 @pedidosya_router.get("/productos/export")
 async def export_pedidosya_productos(
@@ -8823,7 +8970,8 @@ async def _pedidosya_catalog_update(empresa_id: str, branch_id: str, product_id:
     base_url = _pedidosya_base_url(cfg.get("environment", "production"))
 
     sku = _pedidosya_sku(product["codigo_barras"])
-    skus_existentes, _, precios_pedidosya, _, _, _ = await _pedidosya_fetch_catalog_skus(cfg, token, vendor_id)
+    skus_existentes, _, _, _, _, _ = await _pedidosya_fetch_catalog_skus(cfg, token, vendor_id)
+    precios_pedidosya, _ = await _pedidosya_fetch_list_prices(empresa_id, cfg, token, vendor_id)
     if sku not in skus_existentes:
         raise HTTPException(
             status_code=400,
@@ -9098,7 +9246,11 @@ async def actualizar_precio_pedidosya_bulk(data: PedidosYaBulkPrecioRequest, req
     vendor_id = _pedidosya_vendor_id(cfg, data.branch_id)
     token = await _get_pedidosya_token(user.empresa_id, cfg)
     base_url = _pedidosya_base_url(cfg.get("environment", "production"))
-    skus_existentes, skus_activos, precios_pedidosya, _, _, _ = await _pedidosya_fetch_catalog_skus(cfg, token, vendor_id)
+    skus_existentes, skus_activos, _, _, _, _ = await _pedidosya_fetch_catalog_skus(cfg, token, vendor_id)
+    # Precio de lista cacheado (export), no el que devuelve el GET de /catalog: ese puede venir con
+    # descuento si el SKU tiene una promo activa en PedidosYa, y aplicar el % sobre un precio ya
+    # rebajado compondría el error en vez de corregirlo.
+    precios_pedidosya, _ = await _pedidosya_fetch_list_prices(user.empresa_id, cfg, token, vendor_id)
 
     if data.aplicar_a_todos:
         query = _pedidosya_build_products_query(user.empresa_id, data.search, data.category_id, data.kind)
@@ -9255,7 +9407,8 @@ async def actualizar_precio_absoluto_pedidosya_bulk(data: PedidosYaPrecioAbsolut
     vendor_id = _pedidosya_vendor_id(cfg, data.branch_id)
     token = await _get_pedidosya_token(user.empresa_id, cfg)
     base_url = _pedidosya_base_url(cfg.get("environment", "production"))
-    skus_existentes, _, precios_pedidosya, _, _, _ = await _pedidosya_fetch_catalog_skus(cfg, token, vendor_id)
+    skus_existentes, _, _, _, _, _ = await _pedidosya_fetch_catalog_skus(cfg, token, vendor_id)
+    precios_pedidosya, _ = await _pedidosya_fetch_list_prices(user.empresa_id, cfg, token, vendor_id)
 
     product_ids = [it.product_id for it in data.items]
     precio_by_pid = {it.product_id: it.precio for it in data.items}
@@ -9473,6 +9626,20 @@ async def pedidosya_webhook(
             {"empresa_id": empresa_id, "job_id": body.get("job_id")},
             {"$set": {"job_status": body.get("status")}}
         )
+        export_job = await db.pedidosya_catalog_exports.find_one({
+            "empresa_id": empresa_id, "job_id": body.get("job_id"), "status": "pending",
+        })
+        if export_job:
+            download_url = body.get("download_url")
+            if download_url:
+                await _pedidosya_process_catalog_export_result(export_job, download_url)
+            else:
+                # Sin download_url: job terminó sin éxito (ej. "failed") o todavía no trae el resultado.
+                # No lo marcamos como completed para no perder el próximo intento del refresco periódico.
+                await db.pedidosya_catalog_exports.update_one(
+                    {"id": export_job["id"]},
+                    {"$set": {"status": "failed"}},
+                )
     return {"ok": True}
 
 
@@ -9520,6 +9687,30 @@ async def startup_tasks():
                 logger.error(f"Error generando alertas: {e}")
             await asyncio.sleep(24 * 60 * 60)  # cada 24 horas
     asyncio.create_task(periodic_alerts())
+
+    async def periodic_pedidosya_catalog_export():
+        """Dispara un export de catálogo por cada vendor configurado, para mantener fresco el cache de
+        precios de lista (pedidosya_catalog_prices) sin depender de que alguien abra la pantalla de
+        Productos. El resultado real llega después por el webhook."""
+        while True:
+            try:
+                configs = await db.pedidosya_config.find({
+                    "chain_id": {"$ne": None}, "client_id": {"$ne": None}, "client_secret_encrypted": {"$ne": None},
+                }).to_list(None)
+                for cfg in configs:
+                    for v in cfg.get("vendors", []):
+                        vendor_id = v.get("vendor_id")
+                        if not vendor_id:
+                            continue
+                        try:
+                            token = await _get_pedidosya_token(cfg["empresa_id"], cfg)
+                            await _pedidosya_request_catalog_export(cfg["empresa_id"], cfg, token, vendor_id)
+                        except Exception as e:
+                            logger.warning(f"Error refrescando precios de lista de PedidosYa (empresa {cfg['empresa_id']}, vendor {vendor_id}): {e}")
+            except Exception as e:
+                logger.error(f"Error en periodic_pedidosya_catalog_export: {e}")
+            await asyncio.sleep(_PEDIDOSYA_LIST_PRICE_TTL.total_seconds())
+    asyncio.create_task(periodic_pedidosya_catalog_export())
 
 @app.on_event("shutdown")
 async def shutdown_db_client():
