@@ -971,6 +971,24 @@ const ProductManagementView = ({
                 </div>
                 </div>
 
+                {/* Ubicación por defecto */}
+                {(config?.ubicacion_enabled) && (
+                  <div className="form-group">
+                    <label className="form-label">Ubicación por Defecto</label>
+                    <input
+                      type="text"
+                      className="form-input"
+                      style={{ maxWidth: '240px' }}
+                      placeholder="Sin definir"
+                      value={formData.ubicacion}
+                      onChange={(e) => setFormData({...formData, ubicacion: e.target.value})}
+                    />
+                    <p className="text-sm text-gray-500 mt-1">
+                      Ubicación de referencia usada al crear el producto en una sucursal nueva. La ubicación real se ajusta en cada sucursal.
+                    </p>
+                  </div>
+                )}
+
                 {/* Combo items */}
                 {formData.kind === 'combo' && (
                   <div className="space-y-3">

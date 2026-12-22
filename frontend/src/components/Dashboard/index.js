@@ -14,6 +14,7 @@ const Dashboard = () => {
   const [branches, setBranches] = useState([]);
   const [branchFiltro, setBranchFiltro] = useState(null); // null = se inicializa con la del usuario
   const [lowStockAlertEnabled, setLowStockAlertEnabled] = useState(true);
+  const [ubicacionEnabled, setUbicacionEnabled] = useState(false);
   const primaryColor = getComputedStyle(document.documentElement).getPropertyValue('--primary').trim() || '#16a34a';
   const { user, modulosActivos } = useContext(AuthContext);
   const pedidosyaEnabled = modulosActivos.length === 0 || modulosActivos.includes('pedidosya');
@@ -21,7 +22,10 @@ const Dashboard = () => {
   useEffect(() => {
     fetchDashboardStats();
     axios.get(`${API}/config`)
-      .then(res => setLowStockAlertEnabled(res.data.low_stock_alert_enabled !== false))
+      .then(res => {
+        setLowStockAlertEnabled(res.data.low_stock_alert_enabled !== false);
+        setUbicacionEnabled(!!res.data.ubicacion_enabled);
+      })
       .catch(() => {});
   }, []);
 
@@ -185,6 +189,7 @@ const Dashboard = () => {
       loading={loading}
       stats={stats}
       user={user}
+      ubicacionEnabled={ubicacionEnabled}
       noLeidas={noLeidas}
       ventasDiarias={ventasDiarias}
       diasGrafico={diasGrafico}

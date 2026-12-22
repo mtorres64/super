@@ -8,6 +8,7 @@ import { getCategoryIcon } from '../../utils/categoryIcons';
 import { useFormValidation } from '../../hooks/useFormValidation';
 import FieldError from '../ui/FieldError';
 import useModalClose from '../../useModalClose';
+import LocationAutocomplete from '../BranchManagement/LocationAutocomplete';
 
 const normalize = (str) =>
   str.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\w\s]/g, '').toLowerCase();
@@ -32,7 +33,7 @@ const defaultForm = {
   combo_items: [],
 };
 
-const defaultBranchPricing = () => ({ activo: false, costo: '', margen: '', precio: '' });
+const defaultBranchPricing = () => ({ activo: false, costo: '', margen: '', precio: '', ubicacion: '' });
 
 const applyRounding = (price, config) => {
   const redondeo = config?.redondeo_precio ?? 0;
@@ -58,6 +59,7 @@ const NuevoProductoModal = ({ onClose, onProductCreated, initialNombre = '' }) =
   const [config, setConfig] = useState(null);
   const [branchError, setBranchError] = useState(false);
   const [loadingBranches, setLoadingBranches] = useState(true);
+  const [branchLocations, setBranchLocations] = useState({}); // { [branchId]: location[] }
   const [branchVisible, setBranchVisible] = useState(false);
   const [saving, setSaving] = useState(false);
 
@@ -94,6 +96,10 @@ const NuevoProductoModal = ({ onClose, onProductCreated, initialNombre = '' }) =
         list.forEach(b => { init[b.id] = defaultBranchPricing(); });
         setBranchPricing(init);
         setConfig(configRes.data);
+        if (configRes.data?.ubicacion_enabled && list.length > 0) {
+          Promise.all(list.map(b => axios.get(`${API}/branches/${b.id}/locations`).then(r => [b.id, r.data || []]).catch(() => [b.id, []])))
+            .then(pairs => setBranchLocations(Object.fromEntries(pairs)));
+        }
       })
       .catch(() => {})
       .finally(() => { setLoadingBranches(false); setBranchVisible(true); });
@@ -338,6 +344,7 @@ const NuevoProductoModal = ({ onClose, onProductCreated, initialNombre = '' }) =
               margen: bp.margen !== '' ? parseFloat(bp.margen) : null,
               costo: bp.costo !== '' ? parseFloat(bp.costo) : null,
               activo: bp.activo,
+              ...(bp.ubicacion ? { ubicacion: bp.ubicacion } : {}),
             }, { headers: auditHeaders });
           }
         })
@@ -639,6 +646,9 @@ const NuevoProductoModal = ({ onClose, onProductCreated, initialNombre = '' }) =
                       <th className="px-2 py-2 font-medium text-gray-600 text-right w-32">Costo</th>
                       <th className="px-2 py-2 font-medium text-gray-600 text-right w-28">Margen %</th>
                       <th className="px-2 py-2 font-medium text-gray-600 text-right w-32">Precio venta</th>
+                      {config?.ubicacion_enabled && (
+                        <th className="px-2 py-2 font-medium text-gray-600 text-left w-32">Ubicación</th>
+                      )}
                     </tr>
                   </thead>
                   <tbody>
@@ -743,6 +753,17 @@ const NuevoProductoModal = ({ onClose, onProductCreated, initialNombre = '' }) =
                               />
                             </div>
                           </td>
+                          {config?.ubicacion_enabled && (
+                            <td className="px-2 py-1.5">
+                              <LocationAutocomplete
+                                value={bp.ubicacion}
+                                locations={branchLocations[branch.id] || []}
+                                disabled={!bp.activo}
+                                placeholder="Sin definir"
+                                onChange={val => setBp(branch.id, { ubicacion: val })}
+                              />
+                            </td>
+                          )}
                         </tr>
                       );
                     })}

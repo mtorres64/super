@@ -10,6 +10,7 @@ const ITEMS_PER_PAGE = 20;
 
 const StockAlerts = () => {
   const { user } = useContext(AuthContext);
+  const [config, setConfig] = useState(null);
   const [items, setItems] = useState([]);
   const [total, setTotal] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
@@ -19,6 +20,10 @@ const StockAlerts = () => {
   const [exportingPdf, setExportingPdf] = useState(false);
   const [modal, setModal] = useState({ open: false, item: null, action: null, value: '' });
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    axios.get(`${API}/config`).then(res => setConfig(res.data)).catch(() => {});
+  }, []);
 
   useEffect(() => {
     fetchAlerts(currentPage);
@@ -253,6 +258,7 @@ const StockAlerts = () => {
   return (
     <StockAlertsView
       user={user}
+      config={config}
       items={items}
       total={total}
       totalPages={totalPages}

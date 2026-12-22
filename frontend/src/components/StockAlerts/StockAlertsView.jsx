@@ -17,6 +17,7 @@ import { useSortableData } from '../../hooks/useSortableData';
 
 const StockAlertsView = ({
   user,
+  config,
   items,
   total,
   totalPages,
@@ -151,6 +152,11 @@ const StockAlertsView = ({
                               <CopyableText value={item.nombre} label="Copiar nombre" className="text-sm font-medium text-gray-900" />
                               {item.codigo_barras && (
                                 <CopyableText value={item.codigo_barras} label="Copiar código" className="text-xs text-gray-400" />
+                              )}
+                              {config?.ubicacion_enabled && item.ubicacion && (
+                                <div className="text-xs mt-0.5 inline-flex items-center px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-medium">
+                                  {item.ubicacion}
+                                </div>
                               )}
                             </div>
                           </div>

@@ -611,6 +611,23 @@ const SettingsView = ({
                     <span className="slider"></span>
                   </label>
                 </div>
+
+                <div className="flex items-center justify-between p-4 bg-gray-50 rounded-lg">
+                  <div>
+                    <h4 className="font-medium text-gray-900">Utilizar Ubicación</h4>
+                    <p className="text-sm text-gray-500">
+                      Permite asignar a cada producto una ubicación física (armario, estante o casillero) por sucursal, ej: DES00123
+                    </p>
+                  </div>
+                  <label className="switch">
+                    <input
+                      type="checkbox"
+                      checked={config?.ubicacion_enabled ?? false}
+                      onChange={(e) => updateConfig('ubicacion_enabled', e.target.checked)}
+                    />
+                    <span className="slider"></span>
+                  </label>
+                </div>
               </div>
             </div>
           )}

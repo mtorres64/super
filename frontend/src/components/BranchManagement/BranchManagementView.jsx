@@ -24,6 +24,7 @@ import {
   Upload,
   Printer,
   MoreVertical,
+  MapPin,
 } from 'lucide-react';
 import Pagination from '../Pagination';
 import SortIcon from '../ui/SortIcon';
@@ -32,9 +33,11 @@ import CopyableText from '../ui/CopyableText';
 import DropdownSelect from '../ui/DropdownSelect';
 import { getCategoryIcon } from '../../utils/categoryIcons';
 import BranchBulkEditModal from './BranchBulkEditModal';
+import LocationAutocomplete from './LocationAutocomplete';
 import { useFormValidation } from '../../hooks/useFormValidation';
 import FieldError from '../ui/FieldError';
 import { ContextMenu, ContextMenuTrigger, ContextMenuContent, ContextMenuItem, ContextMenuSeparator } from '../ui/context-menu';
+import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator } from '../ui/dropdown-menu';
 import LabelPrintModal from '../ProductLabel/LabelPrintModal';
 
 const CLASE_OPTIONS = [
@@ -290,6 +293,8 @@ const BranchManagementView = ({
   totalTodosSucursal,
   listaCompleta,
   onSetListaCompleta,
+  branchLocations,
+  onOpenLocationsModal,
 }) => {
   const [focusedIdx, setFocusedIdx] = React.useState(-1);
   const [showCategoryFilter, setShowCategoryFilter] = React.useState(false);
@@ -344,6 +349,36 @@ const BranchManagementView = ({
       </div>
     );
   }
+
+  // Acciones de un producto puntual — compartidas entre el menú de clic derecho
+  // y el kebab visible en la fila, para no duplicar los items de cada uno.
+  const renderProductActionItems = (product, currentPrice, { Item, Separator }) => (
+    <>
+      <Item onClick={() => onSelectSingleRowAndOpen(product.product_id, onSetShowBulkMargenModal)}>
+        <Percent className="w-4 h-4 mr-2" /> Margen
+      </Item>
+      <Item onClick={() => onSelectSingleRowAndOpen(product.product_id, onSetShowBulkStockMinModal)}>
+        <SlidersHorizontal className="w-4 h-4 mr-2" /> Stock Mín.
+      </Item>
+      <Item onClick={() => onSelectSingleRowAndOpen(product.product_id, onSetShowBulkStockModal)}>
+        <Package className="w-4 h-4 mr-2" /> Stock
+      </Item>
+      <Item onClick={() => onSelectSingleRowAndOpen(product.product_id, onSetShowBulkDeleteModal)} className="text-red-600">
+        <EyeOff className="w-4 h-4 mr-2" /> Desactivar
+      </Item>
+      <Separator />
+      <Item onClick={() => onOpenLabelPrint([{
+        id: product.product_id,
+        nombre: product.nombre,
+        categoria_nombre: getCategoryName(product.categoria_id),
+        codigo_barras: product.codigo_barras,
+        sku: product.sku,
+        precio: currentPrice,
+      }])}>
+        <Printer className="w-4 h-4 mr-2" /> Imprimir etiqueta
+      </Item>
+    </>
+  );
 
   // Branch detail view
   if (selectedBranch) {
@@ -431,12 +466,29 @@ const BranchManagementView = ({
                     >
                       <FileText className="w-4 h-4 text-blue-600" />Exportar Excel (XLSX)
                     </button>
+                    {config?.ubicacion_enabled && (
+                      <button
+                        onClick={() => { onOpenLocationsModal(); setShowMobileMenu(false); }}
+                        className="flex items-center gap-2 w-full px-4 py-2.5 text-sm hover:bg-gray-50 text-gray-700"
+                      >
+                        <MapPin className="w-4 h-4 text-amber-600" />Ubicaciones
+                      </button>
+                    )}
                   </div>
                 )}
               </div>
             </div>
             {/* Importar y Exportar — desktop: botones separados */}
             <div className="hidden md:flex items-center gap-2 flex-shrink-0">
+            {config?.ubicacion_enabled && (
+              <button
+                onClick={onOpenLocationsModal}
+                className="btn btn-secondary"
+              >
+                <MapPin className="w-4 h-4" />
+                Ubicaciones
+              </button>
+            )}
             <button
               onClick={() => { onSetBranchImportResult(null); onSetShowBranchImportModal(true); }}
               className="btn btn-secondary"
@@ -753,7 +805,9 @@ const BranchManagementView = ({
                   <th className="text-center bg-yellow-100">Margen %</th>
                   <th className="text-center cursor-pointer select-none bg-yellow-100 hover:bg-yellow-200" onClick={() => requestSort('precio_sucursal')}>Precio Sucursal <SortIcon columnKey="precio_sucursal" sortConfig={sortConfig} /></th>
                   <th className="text-center cursor-pointer select-none bg-yellow-100 hover:bg-yellow-200" onClick={() => requestSort('stock_sucursal')}>Stock Sucursal <SortIcon columnKey="stock_sucursal" sortConfig={sortConfig} /></th>
-                  <th className="text-center cursor-pointer select-none hover:bg-gray-50" onClick={() => requestSort('stock_minimo_sucursal')}>Stock Mínimo <SortIcon columnKey="stock_minimo_sucursal" sortConfig={sortConfig} /></th>
+                  {config?.ubicacion_enabled && (
+                    <th className="text-center cursor-pointer select-none hover:bg-gray-50" onClick={() => requestSort('ubicacion_sucursal')}>Ubicación <SortIcon columnKey="ubicacion_sucursal" sortConfig={sortConfig} /></th>
+                  )}
                   <th className="text-center">Activo</th>
                 </tr>
               </thead>
@@ -769,6 +823,9 @@ const BranchManagementView = ({
                   const currentStockMinimo = changes.stock_minimo !== undefined
                     ? changes.stock_minimo
                     : (product.stock_minimo_sucursal || 0);
+                  const currentUbicacion = changes.ubicacion !== undefined
+                    ? changes.ubicacion
+                    : (product.ubicacion_sucursal ?? '');
                   const currentMargen = getProductCurrentMargen(product, changes);
                   const hasChange = pendingChanges[product.product_id] !== undefined;
                   const isSelected = selectedRows.has(product.product_id);
@@ -790,27 +847,46 @@ const BranchManagementView = ({
                         />
                       </td>
                       <td data-mobile="title" onClick={() => toggleRowExpanded(product.product_id)} className="md:cursor-default cursor-pointer">
-                        <div className="flex items-center gap-3 flex-1 min-w-0">
-                          {(() => {
-                            const cat = categories.find(c => c.id === product.categoria_id);
-                            const CatIcon = getCategoryIcon(cat?.nombre, cat?.icono);
-                            return (
-                              <ProductAvatar
-                                imageUrl={pedidosyaEnabled ? product.imagen_pedidosya : null}
-                                CatIcon={CatIcon}
-                                pedidosyaActivo={pedidosyaEnabled ? product.activo_pedidosya : undefined}
-                                onPreview={setPreviewImage}
-                              />
-                            );
-                          })()}
-                          <div className="min-w-0">
-                            <CopyableText value={product.nombre} label="Copiar nombre" className="font-medium text-gray-900" />
-                            <div className="text-xs text-gray-400 capitalize">
-                              {product.tipo?.replace('_', ' ')}
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-3 flex-1 min-w-0">
+                            {(() => {
+                              const cat = categories.find(c => c.id === product.categoria_id);
+                              const CatIcon = getCategoryIcon(cat?.nombre, cat?.icono);
+                              return (
+                                <ProductAvatar
+                                  imageUrl={pedidosyaEnabled ? product.imagen_pedidosya : null}
+                                  CatIcon={CatIcon}
+                                  pedidosyaActivo={pedidosyaEnabled ? product.activo_pedidosya : undefined}
+                                  onPreview={setPreviewImage}
+                                />
+                              );
+                            })()}
+                            <div className="min-w-0">
+                              <CopyableText value={product.nombre} label="Copiar nombre" className="font-medium text-gray-900" />
+                              <div className="text-xs text-gray-400">
+                                Stock Mín.: {currentStockMinimo}
+                              </div>
                             </div>
                           </div>
+                          <div className="flex items-center gap-1 flex-shrink-0">
+                            <DropdownMenu>
+                              <DropdownMenuTrigger asChild>
+                                <button
+                                  type="button"
+                                  onClick={(e) => e.stopPropagation()}
+                                  className="p-1 rounded hover:bg-gray-100 text-gray-400 hover:text-gray-600 flex-shrink-0"
+                                  title="Opciones del producto"
+                                >
+                                  <MoreVertical className="w-4 h-4" />
+                                </button>
+                              </DropdownMenuTrigger>
+                              <DropdownMenuContent align="end" onClick={(e) => e.stopPropagation()}>
+                                {renderProductActionItems(product, currentPrice, { Item: DropdownMenuItem, Separator: DropdownMenuSeparator })}
+                              </DropdownMenuContent>
+                            </DropdownMenu>
+                            <ChevronDown className={`md:hidden w-4 h-4 text-gray-400 flex-shrink-0 transition-transform duration-200 ${expandedRows.has(product.product_id) ? 'rotate-180' : ''}`} />
+                          </div>
                         </div>
-                        <ChevronDown className={`md:hidden w-4 h-4 text-gray-400 flex-shrink-0 transition-transform duration-200 ${expandedRows.has(product.product_id) ? 'rotate-180' : ''}`} />
                       </td>
                       <td className="text-center" data-label="Código">
                         <div>
@@ -889,15 +965,18 @@ const BranchManagementView = ({
                           onCommit={(s) => onProductFieldChange(product.product_id, 'stock', Math.round(s))}
                         />
                       </td>
-                      <td data-label="Stock Mínimo" className="text-center">
-                        <input
-                          type="number"
-                          min="0"
-                          className={`w-20 text-center border rounded px-2 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-green-300 ${hasChange && changes.stock_minimo !== undefined ? 'border-amber-400 bg-amber-50' : 'border-gray-200'}`}
-                          value={currentStockMinimo}
-                          onChange={(e) => onProductFieldChange(product.product_id, 'stock_minimo', parseInt(e.target.value) || 0)}
-                        />
-                      </td>
+                      {config?.ubicacion_enabled && (
+                        <td data-label="Ubicación" className="text-center">
+                          <LocationAutocomplete
+                            className="w-32 inline-block"
+                            highlight={hasChange && changes.ubicacion !== undefined}
+                            value={currentUbicacion}
+                            locations={branchLocations}
+                            placeholder={product.ubicacion_global || 'Sin definir'}
+                            onChange={(val) => onProductFieldChange(product.product_id, 'ubicacion', val)}
+                          />
+                        </td>
+                      )}
                       <td data-label="Activo" className="text-center">
                         <button
                           type="button"
@@ -916,29 +995,7 @@ const BranchManagementView = ({
                     </tr>
                     </ContextMenuTrigger>
                     <ContextMenuContent>
-                      <ContextMenuItem onClick={() => onSelectSingleRowAndOpen(product.product_id, onSetShowBulkMargenModal)}>
-                        <Percent className="w-4 h-4 mr-2" /> Margen
-                      </ContextMenuItem>
-                      <ContextMenuItem onClick={() => onSelectSingleRowAndOpen(product.product_id, onSetShowBulkStockMinModal)}>
-                        <SlidersHorizontal className="w-4 h-4 mr-2" /> Stock Mín.
-                      </ContextMenuItem>
-                      <ContextMenuItem onClick={() => onSelectSingleRowAndOpen(product.product_id, onSetShowBulkStockModal)}>
-                        <Package className="w-4 h-4 mr-2" /> Stock
-                      </ContextMenuItem>
-                      <ContextMenuItem onClick={() => onSelectSingleRowAndOpen(product.product_id, onSetShowBulkDeleteModal)} className="text-red-600">
-                        <EyeOff className="w-4 h-4 mr-2" /> Desactivar
-                      </ContextMenuItem>
-                      <ContextMenuSeparator />
-                      <ContextMenuItem onClick={() => onOpenLabelPrint([{
-                        id: product.product_id,
-                        nombre: product.nombre,
-                        categoria_nombre: getCategoryName(product.categoria_id),
-                        codigo_barras: product.codigo_barras,
-                        sku: product.sku,
-                        precio: currentPrice,
-                      }])}>
-                        <Printer className="w-4 h-4 mr-2" /> Imprimir etiqueta
-                      </ContextMenuItem>
+                      {renderProductActionItems(product, currentPrice, { Item: ContextMenuItem, Separator: ContextMenuSeparator })}
                     </ContextMenuContent>
                     </ContextMenu>
                   );

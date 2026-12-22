@@ -106,6 +106,7 @@ const DashboardView = ({
   loading,
   stats,
   user,
+  ubicacionEnabled,
   noLeidas,
   ventasDiarias,
   diasGrafico,
@@ -239,6 +240,9 @@ const DashboardView = ({
                         <span className="text-red-500"> — {product.sucursal}</span>
                       )}
                       : {product.stock} unidades (mín: {product.stock_minimo})
+                      {ubicacionEnabled && product.ubicacion && (
+                        <span className="text-red-500"> · Ubicación: {product.ubicacion}</span>
+                      )}
                     </li>
                   ))}
                 </ul>

@@ -855,6 +855,9 @@ const ComprasView = ({
                     {prod.codigo_barras && <span>Cod: {prod.codigo_barras}</span>}
                     <span>Precio: ${formatMoney(prod.precio_sucursal ?? prod.precio_global)}</span>
                     {prod.margen_sucursal != null && <span>Margen: {prod.margen_sucursal}%</span>}
+                    {comprasConfig?.ubicacion_enabled && prod.ubicacion_sucursal && (
+                      <span className="text-amber-700 font-medium">Ubicación: {prod.ubicacion_sucursal}</span>
+                    )}
                   </div>
                 </div>
               </button>

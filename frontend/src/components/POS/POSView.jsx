@@ -35,6 +35,7 @@ import {
   Edit2,
   Scale,
   Clock,
+  MapPin,
 } from 'lucide-react';
 
 const POSView = ({
@@ -518,6 +519,11 @@ const POSView = ({
                               {(config?.sku_enabled ?? true) && product.sku && (
                                 <span className="product-row-code ml-2 text-gray-400">· {product.sku}</span>
                               )}
+                              {config?.ubicacion_enabled && product.ubicacion && (
+                                <span className="product-row-code ml-2 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-medium">
+                                  <MapPin className="w-3 h-3" />{product.ubicacion}
+                                </span>
+                              )}
                               {pedidosyaEnabled && product.activo_pedidosya && (
                                 <img
                                   src="/pedidosya-icon.png"
@@ -594,6 +600,11 @@ const POSView = ({
                           {(config?.sku_enabled ?? true) && product.sku && (
                             <div className="text-xs text-gray-400">
                               SKU: {product.sku}
+                            </div>
+                          )}
+                          {config?.ubicacion_enabled && product.ubicacion && (
+                            <div className="text-xs mt-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-medium">
+                              <MapPin className="w-3 h-3" />{product.ubicacion}
                             </div>
                           )}
                         </div>
@@ -1372,6 +1383,11 @@ const POSView = ({
                   {(config?.sku_enabled ?? true) && priceCheckResult[0].sku && (
                     <div className="text-xs text-gray-400">SKU: {priceCheckResult[0].sku}</div>
                   )}
+                  {config?.ubicacion_enabled && priceCheckResult[0].ubicacion && (
+                    <div className="text-xs mt-2 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-medium">
+                      <MapPin className="w-3 h-3" />{priceCheckResult[0].ubicacion}
+                    </div>
+                  )}
                   {(() => {
                     const p = priceCheckResult[0];
                     const blocked = config?.auto_update_inventory !== false && !config?.allow_negative_stock && p.control_stock !== false && (p.stock ?? 0) <= 0;
@@ -1404,6 +1420,9 @@ const POSView = ({
                             <span className="price-check-list-name">{product.nombre}</span>
                             <span className="price-check-list-meta">
                               {getCategoryName(product.categoria_id)} · Stock: {product.stock}
+                              {config?.ubicacion_enabled && product.ubicacion && (
+                                <> · <span className="text-amber-700 font-medium">{product.ubicacion}</span></>
+                              )}
                             </span>
                           </div>
                           <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexShrink: 0 }}>

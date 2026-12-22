@@ -67,7 +67,8 @@ const ProductManagement = () => {
     stock: '',
     stock_minimo: 10,
     control_stock: true,
-    combo_items: []
+    combo_items: [],
+    ubicacion: ''
   });
   const [comboItemInput, setComboItemInput] = useState({ product_id: '', cantidad: 1 });
   const [comboSearch, setComboSearch] = useState('');
@@ -203,7 +204,8 @@ const ProductManagement = () => {
       stock: '',
       stock_minimo: 10,
       control_stock: true,
-      combo_items: []
+      combo_items: [],
+      ubicacion: ''
     });
     setComboItemInput({ product_id: '', cantidad: 1 });
     setComboSearch('');
@@ -225,7 +227,8 @@ const ProductManagement = () => {
         stock: product.stock.toString(),
         stock_minimo: product.stock_minimo.toString(),
         control_stock: product.control_stock !== undefined ? product.control_stock : true,
-        combo_items: product.combo_items || []
+        combo_items: product.combo_items || [],
+        ubicacion: product.ubicacion || ''
       });
       setComboItemInput({ product_id: '', cantidad: 1 });
       setComboSearch('');

@@ -769,6 +769,7 @@ class BranchProduct(BaseModel):
     margen_pedidosya: Optional[float] = None
     activo_pedidosya: Optional[bool] = None
     activo: bool = True
+    ubicacion: Optional[str] = None  # ubicación/casillero del producto en esta sucursal (ej: DES00123)
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
 class BranchProductCreate(BaseModel):
@@ -780,6 +781,7 @@ class BranchProductCreate(BaseModel):
     stock_minimo: int = 10
     margen: Optional[float] = None
     costo: Optional[float] = None
+    ubicacion: Optional[str] = None
 
 class BranchProductUpdate(BaseModel):
     precio: Optional[float] = None
@@ -789,12 +791,36 @@ class BranchProductUpdate(BaseModel):
     margen: Optional[float] = None
     costo: Optional[float] = None
     activo: Optional[bool] = None
+    ubicacion: Optional[str] = None
 
 class BranchProductBulkDeleteRequest(BaseModel):
     ids: Optional[List[str]] = None
     branch_id: Optional[str] = None
     delete_all: bool = False
     search: Optional[str] = None
+
+class BranchLocation(BaseModel):
+    """Ubicación física dentro de una sucursal (casillero, estante, gabeta, etc.)."""
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    empresa_id: str
+    branch_id: str
+    codigo: str
+    descripcion: Optional[str] = None
+    etiquetas: List[str] = []
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+class BranchLocationCreate(BaseModel):
+    codigo: str
+    descripcion: Optional[str] = None
+    etiquetas: List[str] = []
+
+class BranchLocationUpdate(BaseModel):
+    codigo: Optional[str] = None
+    descripcion: Optional[str] = None
+    etiquetas: Optional[List[str]] = None
+
+class BranchLocationCopyRequest(BaseModel):
+    source_branch_id: str
 
 class Configuration(BaseModel):
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))
@@ -827,6 +853,7 @@ class Configuration(BaseModel):
     auto_update_prices: bool = True
     sku_enabled: bool = True
     sku_prefix: str = "PLS"
+    ubicacion_enabled: bool = False
 
     # System Settings
     date_format: str = "DD/MM/YYYY"
@@ -891,6 +918,7 @@ class ConfigurationUpdate(BaseModel):
     auto_update_prices: Optional[bool] = None
     sku_enabled: Optional[bool] = None
     sku_prefix: Optional[str] = None
+    ubicacion_enabled: Optional[bool] = None
     date_format: Optional[str] = None
     time_format: Optional[str] = None
     language: Optional[str] = None
@@ -1000,6 +1028,7 @@ class Product(BaseModel):
     combo_items: List[ComboItem] = []
     activo: bool = True
     imagen_pedidosya: Optional[str] = None
+    ubicacion: Optional[str] = None  # ubicación/casillero por defecto (referencia; la real es por sucursal)
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
 class ProductCreate(BaseModel):
@@ -1016,6 +1045,7 @@ class ProductCreate(BaseModel):
     control_stock: bool = True
     combo_items: List[ComboItem] = []
     precio_costo: Optional[float] = None
+    ubicacion: Optional[str] = None
 
 class ProductUpdate(BaseModel):
     nombre: Optional[str] = None
@@ -1032,6 +1062,7 @@ class ProductUpdate(BaseModel):
     combo_items: Optional[List[ComboItem]] = None
     activo: Optional[bool] = None
     precio_costo: Optional[float] = None
+    ubicacion: Optional[str] = None
 
 class BulkDeleteRequest(BaseModel):
     ids: Optional[List[str]] = None
@@ -1586,6 +1617,9 @@ async def create_branch(branch_data: BranchCreate, request: Request, user: User 
                 stock_minimo=product.get("stock_minimo", 10),
                 margen=nuevo_margen,
                 costo=base_costo,
+                # La ubicación física es propia de cada local: se parte de la ubicación
+                # por defecto del producto, nunca de la de otra sucursal.
+                ubicacion=product.get("ubicacion"),
             )
             await db.branch_products.insert_one(bp.dict())
             audit_cambios += _audit_cambios(product["id"], branch.id, None, bp.dict())
@@ -1711,6 +1745,8 @@ async def get_branch_products_admin(
             "activo_sucursal": bp.get("activo", True) if bp else True,
             "imagen_pedidosya": product.get("imagen_pedidosya"),
             "activo_pedidosya": bp.get("activo_pedidosya") if bp else None,
+            "ubicacion_global": product.get("ubicacion"),
+            "ubicacion_sucursal": bp.get("ubicacion") if bp else None,
         })
     return {
         "items": result,
@@ -1746,6 +1782,8 @@ async def get_branch_product_single(branch_id: str, product_id: str, user: User 
         "margen_sucursal": bp.get("margen") if bp else None,
         "costo_sucursal": bp.get("costo") if bp else None,
         "activo_sucursal": bp.get("activo", True) if bp else True,
+        "ubicacion_global": product.get("ubicacion"),
+        "ubicacion_sucursal": bp.get("ubicacion") if bp else None,
     }
 
 @api_router.get("/branches/{branch_id}", response_model=Branch)
@@ -1789,7 +1827,130 @@ async def delete_branch(branch_id: str, user: User = Depends(require_role([UserR
         {"branch_id": branch_id, "empresa_id": user.empresa_id},
         {"$unset": {"branch_id": ""}}
     )
+    await db.branch_locations.delete_many({"branch_id": branch_id, "empresa_id": user.empresa_id})
     await db.branches.delete_one({"id": branch_id, "empresa_id": user.empresa_id})
+
+# Branch Locations routes (ABM de ubicaciones físicas: casilleros, estantes, gabetas, etc.)
+@api_router.get("/branches/{branch_id}/locations", response_model=List[BranchLocation])
+async def get_branch_locations(
+    branch_id: str,
+    search: Optional[str] = Query(None),
+    user: User = Depends(get_current_user)
+):
+    if user.rol not in [UserRole.ADMIN, UserRole.SUPERVISOR]:
+        raise HTTPException(status_code=403, detail="Insufficient permissions")
+    branch = await db.branches.find_one({"id": branch_id, "empresa_id": user.empresa_id})
+    if not branch:
+        raise HTTPException(status_code=404, detail="Sucursal no encontrada")
+    query = {"branch_id": branch_id, "empresa_id": user.empresa_id}
+    if search:
+        term = re.escape(search.strip())
+        query["$or"] = [
+            {"codigo": {"$regex": term, "$options": "i"}},
+            {"descripcion": {"$regex": term, "$options": "i"}},
+            {"etiquetas": {"$regex": term, "$options": "i"}},
+        ]
+    locations = await db.branch_locations.find(query).sort("codigo", 1).to_list(10000)
+    return [BranchLocation(**loc) for loc in locations]
+
+@api_router.post("/branches/{branch_id}/locations", response_model=BranchLocation)
+async def create_branch_location(
+    branch_id: str,
+    data: BranchLocationCreate,
+    user: User = Depends(require_role([UserRole.ADMIN]))
+):
+    branch = await db.branches.find_one({"id": branch_id, "empresa_id": user.empresa_id})
+    if not branch:
+        raise HTTPException(status_code=404, detail="Sucursal no encontrada")
+    codigo = data.codigo.strip()
+    if not codigo:
+        raise HTTPException(status_code=400, detail="El código de ubicación es obligatorio")
+    existing = await db.branch_locations.find_one({
+        "branch_id": branch_id, "empresa_id": user.empresa_id,
+        "codigo": {"$regex": f"^{re.escape(codigo)}$", "$options": "i"}
+    })
+    if existing:
+        raise HTTPException(status_code=400, detail="Ya existe una ubicación con ese código en esta sucursal")
+    location = BranchLocation(
+        empresa_id=user.empresa_id,
+        branch_id=branch_id,
+        codigo=codigo,
+        descripcion=(data.descripcion or "").strip() or None,
+        etiquetas=[t.strip() for t in (data.etiquetas or []) if t.strip()],
+    )
+    await db.branch_locations.insert_one(location.dict())
+    return location
+
+@api_router.put("/branch-locations/{location_id}", response_model=BranchLocation)
+async def update_branch_location(
+    location_id: str,
+    data: BranchLocationUpdate,
+    user: User = Depends(require_role([UserRole.ADMIN]))
+):
+    existing = await db.branch_locations.find_one({"id": location_id, "empresa_id": user.empresa_id})
+    if not existing:
+        raise HTTPException(status_code=404, detail="Ubicación no encontrada")
+    update_data = {}
+    if data.codigo is not None:
+        codigo = data.codigo.strip()
+        if not codigo:
+            raise HTTPException(status_code=400, detail="El código de ubicación es obligatorio")
+        dup = await db.branch_locations.find_one({
+            "branch_id": existing["branch_id"], "empresa_id": user.empresa_id,
+            "codigo": {"$regex": f"^{re.escape(codigo)}$", "$options": "i"},
+            "id": {"$ne": location_id}
+        })
+        if dup:
+            raise HTTPException(status_code=400, detail="Ya existe una ubicación con ese código en esta sucursal")
+        update_data["codigo"] = codigo
+    if data.descripcion is not None:
+        update_data["descripcion"] = data.descripcion.strip() or None
+    if data.etiquetas is not None:
+        update_data["etiquetas"] = [t.strip() for t in data.etiquetas if t.strip()]
+    if update_data:
+        await db.branch_locations.update_one({"id": location_id, "empresa_id": user.empresa_id}, {"$set": update_data})
+    updated = await db.branch_locations.find_one({"id": location_id, "empresa_id": user.empresa_id})
+    return BranchLocation(**updated)
+
+@api_router.delete("/branch-locations/{location_id}")
+async def delete_branch_location(location_id: str, user: User = Depends(require_role([UserRole.ADMIN]))):
+    existing = await db.branch_locations.find_one({"id": location_id, "empresa_id": user.empresa_id})
+    if not existing:
+        raise HTTPException(status_code=404, detail="Ubicación no encontrada")
+    await db.branch_locations.delete_one({"id": location_id, "empresa_id": user.empresa_id})
+    return {"message": "Ubicación eliminada"}
+
+@api_router.post("/branches/{branch_id}/locations/copy-from", response_model=List[BranchLocation])
+async def copy_branch_locations(
+    branch_id: str,
+    data: BranchLocationCopyRequest,
+    user: User = Depends(require_role([UserRole.ADMIN]))
+):
+    branch = await db.branches.find_one({"id": branch_id, "empresa_id": user.empresa_id})
+    if not branch:
+        raise HTTPException(status_code=404, detail="Sucursal no encontrada")
+    source = await db.branches.find_one({"id": data.source_branch_id, "empresa_id": user.empresa_id})
+    if not source:
+        raise HTTPException(status_code=404, detail="Sucursal de origen no encontrada")
+    if data.source_branch_id == branch_id:
+        raise HTTPException(status_code=400, detail="Elegí una sucursal de origen distinta")
+    source_locations = await db.branch_locations.find({
+        "branch_id": data.source_branch_id, "empresa_id": user.empresa_id
+    }).to_list(10000)
+    await db.branch_locations.delete_many({"branch_id": branch_id, "empresa_id": user.empresa_id})
+    new_locations = [
+        BranchLocation(
+            empresa_id=user.empresa_id,
+            branch_id=branch_id,
+            codigo=loc["codigo"],
+            descripcion=loc.get("descripcion"),
+            etiquetas=loc.get("etiquetas", []),
+        )
+        for loc in source_locations
+    ]
+    if new_locations:
+        await db.branch_locations.insert_many([loc.dict() for loc in new_locations])
+    return sorted(new_locations, key=lambda l: l.codigo.lower())
 
 # Cash Session routes
 @api_router.post("/cash-sessions", response_model=CashSession)
@@ -2454,7 +2615,7 @@ async def get_branch_products(
         {"$project": {
             "_id": 0, "id": 1, "product_id": 1, "branch_id": 1, "empresa_id": 1,
             "precio": 1, "precio_por_peso": 1, "stock": 1, "stock_minimo": 1, "activo": 1,
-            "activo_pedidosya": 1,
+            "activo_pedidosya": 1, "ubicacion": 1,
             "nombre": "$product.nombre", "codigo_barras": "$product.codigo_barras", "sku": "$product.sku",
             "tipo": "$product.tipo", "categoria_id": "$product.categoria_id",
             "control_stock": "$product.control_stock",
@@ -2572,6 +2733,8 @@ async def create_product(product_data: ProductCreate, request: Request, user: Us
                 bp_kwargs["costo"] = precio_costo
             if margen is not None:
                 bp_kwargs["margen"] = margen
+            if product.ubicacion:
+                bp_kwargs["ubicacion"] = product.ubicacion
             bp = BranchProduct(**bp_kwargs)
             await db.branch_products.insert_one(bp.dict())
             audit_cambios += _audit_cambios(product.id, branch["id"], None, bp.dict())
@@ -5539,7 +5702,8 @@ async def get_dashboard_stats(user: User = Depends(get_current_user)):
                 "nombre": prod.get("nombre", ""),
                 "sucursal": branch.get("nombre", "") if branch else "",
                 "stock": bp.get("stock", 0),
-                "stock_minimo": bp.get("stock_minimo", 0)
+                "stock_minimo": bp.get("stock_minimo", 0),
+                "ubicacion": bp.get("ubicacion"),
             })
 
     sucursales_count = await db.branches.count_documents({"empresa_id": user.empresa_id, "activo": True})
@@ -5660,7 +5824,8 @@ async def get_stock_alerts(
             "sucursal": branch.get("nombre", "") if branch else "",
             "stock": bp.get("stock", 0),
             "stock_minimo": bp.get("stock_minimo", 0),
-            "diferencia": bp.get("stock", 0) - bp.get("stock_minimo", 0)
+            "diferencia": bp.get("stock", 0) - bp.get("stock_minimo", 0),
+            "ubicacion": bp.get("ubicacion"),
         })
 
     return {

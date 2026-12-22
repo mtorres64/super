@@ -6,6 +6,7 @@ import { useSortableData } from '../../hooks/useSortableData';
 import useModalClose from '../../useModalClose';
 import { toast } from 'sonner';
 import BranchManagementView from './BranchManagementView';
+import BranchLocationsModal from './BranchLocationsModal';
 import DistribuirPedidosYaModal from '../Compras/DistribuirPedidosYaModal';
 import usePedidosyaPriceSync from '../../hooks/usePedidosyaPriceSync';
 
@@ -25,6 +26,8 @@ const BranchManagement = () => {
   const [categories, setCategories] = useState([]);
   const [loading, setLoading] = useState(true);
   const [selectedBranch, setSelectedBranch] = useState(null);
+  const [branchLocations, setBranchLocations] = useState([]);
+  const [showLocationsModal, setShowLocationsModal] = useState(false);
   const [branchProducts, setBranchProducts] = useState([]);
   const [loadingProducts, setLoadingProducts] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
@@ -242,6 +245,24 @@ const BranchManagement = () => {
     }
   };
 
+  const fetchBranchLocations = async (branchId) => {
+    if (!branchId) { setBranchLocations([]); return; }
+    try {
+      const res = await axios.get(`${API}/branches/${branchId}/locations`);
+      setBranchLocations(res.data || []);
+    } catch {
+      setBranchLocations([]);
+    }
+  };
+
+  useEffect(() => {
+    if (config?.ubicacion_enabled && selectedBranch) {
+      fetchBranchLocations(selectedBranch.id);
+    } else {
+      setBranchLocations([]);
+    }
+  }, [selectedBranch, config?.ubicacion_enabled]);
+
   const reloadBranchProducts = async () => {
     if (!selectedBranch) return;
     const perPage = config?.items_per_page || 50;
@@ -312,6 +333,7 @@ const BranchManagement = () => {
   const [bulkStockModalClosing, closeBulkStockModal] = useModalClose(() => setShowBulkStockModal(false));
   const [branchBulkEditModalClosing, closeBranchBulkEditModal] = useModalClose(() => { setShowBranchBulkEditModal(false); setBranchBulkEditItems([]); });
   const [branchImportModalClosing, closeBranchImportModal] = useModalClose(() => setShowBranchImportModal(false));
+  const [locationsModalClosing, closeLocationsModal] = useModalClose(() => setShowLocationsModal(false));
 
   const [savingBranch, setSavingBranch] = useState(false);
 
@@ -708,6 +730,7 @@ const BranchManagement = () => {
             margen: changes.margen,
             stock: changes.stock ?? product.stock_global,
             stock_minimo: changes.stock_minimo ?? 10,
+            ...(changes.ubicacion !== undefined ? { ubicacion: changes.ubicacion } : {}),
             ...costoPayload,
           }, { headers: auditHeaders });
         }
@@ -1094,7 +1117,18 @@ const BranchManagement = () => {
       totalTodosSucursal={totalTodosSucursal}
       listaCompleta={listaCompleta}
       onSetListaCompleta={setListaCompleta}
+      branchLocations={branchLocations}
+      onOpenLocationsModal={() => setShowLocationsModal(true)}
     />
+    {showLocationsModal && selectedBranch && (
+      <BranchLocationsModal
+        branch={selectedBranch}
+        branches={branches}
+        closing={locationsModalClosing}
+        onClose={closeLocationsModal}
+        onChange={() => fetchBranchLocations(selectedBranch.id)}
+      />
+    )}
     {pedidosyaModal && (
       <DistribuirPedidosYaModal
         categories={categories}
