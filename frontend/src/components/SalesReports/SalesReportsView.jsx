@@ -429,7 +429,12 @@ const SalesReportsView = ({
 
       {/* Tarjetas de estadísticas */}
       <div className="dashboard-grid mb-6">
-        <div className="stat-card">
+        <div className="stat-card relative">
+          {refreshing && (
+            <div className="absolute inset-0 bg-white/60 flex items-center justify-center z-10 rounded-[inherit]">
+              <div className="spinner w-6 h-6"></div>
+            </div>
+          )}
           <div className="stat-header">
             <div className="stat-title">Total Ventas</div>
             <div className="stat-icon"><ShoppingBag className="w-6 h-6" /></div>
@@ -438,7 +443,12 @@ const SalesReportsView = ({
           <p className="text-sm text-gray-500 mt-2">Transacciones procesadas</p>
         </div>
 
-        <div className="stat-card">
+        <div className="stat-card relative">
+          {refreshing && (
+            <div className="absolute inset-0 bg-white/60 flex items-center justify-center z-10 rounded-[inherit]">
+              <div className="spinner w-6 h-6"></div>
+            </div>
+          )}
           <div className="stat-header">
             <div className="stat-title">Ingresos Totales</div>
             <div className="stat-icon"><DollarSign className="w-6 h-6" /></div>
@@ -448,7 +458,12 @@ const SalesReportsView = ({
         </div>
 
         {pedidosyaCardMounted && (
-          <div className={`stat-card ${pedidosyaCardClosing ? 'stat-card-out' : 'stat-card-in'}`}>
+          <div className={`stat-card relative ${pedidosyaCardClosing ? 'stat-card-out' : 'stat-card-in'}`}>
+            {refreshing && (
+              <div className="absolute inset-0 bg-white/60 flex items-center justify-center z-10 rounded-[inherit]">
+                <div className="spinner w-6 h-6"></div>
+              </div>
+            )}
             <div className="stat-header">
               <div className="stat-title">Total Pedidos Ya</div>
               <div className="stat-icon"><PedidosyaIcon className="w-6 h-6" /></div>
@@ -461,7 +476,12 @@ const SalesReportsView = ({
           </div>
         )}
 
-        <div className="stat-card">
+        <div className="stat-card relative">
+          {refreshing && (
+            <div className="absolute inset-0 bg-white/60 flex items-center justify-center z-10 rounded-[inherit]">
+              <div className="spinner w-6 h-6"></div>
+            </div>
+          )}
           <div className="stat-header">
             <div className="stat-title">Venta Promedio</div>
             <div className="stat-icon"><TrendingUp className="w-6 h-6" /></div>
@@ -475,7 +495,12 @@ const SalesReportsView = ({
       {totalCount > 0 && (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-6">
           {/* Ventas por día */}
-          <div className="bg-white rounded-2xl shadow p-6">
+          <div className="bg-white rounded-2xl shadow p-6 relative">
+            {refreshing && (
+              <div className="absolute inset-0 bg-white/60 flex items-center justify-center z-10 rounded-2xl">
+                <div className="spinner w-6 h-6"></div>
+              </div>
+            )}
             <h3 className="text-lg font-semibold text-gray-900 mb-4">Ventas por Día</h3>
             <ResponsiveContainer width="100%" height={220}>
               <BarChart data={dailyData} margin={{ top: 5, right: 20, left: 0, bottom: 5 }}>
@@ -490,7 +515,12 @@ const SalesReportsView = ({
 
           {/* Métodos de pago */}
           {paymentPieData.length > 0 && (
-            <div className="bg-white rounded-2xl shadow p-6">
+            <div className="bg-white rounded-2xl shadow p-6 relative">
+              {refreshing && (
+                <div className="absolute inset-0 bg-white/60 flex items-center justify-center z-10 rounded-2xl">
+                  <div className="spinner w-6 h-6"></div>
+                </div>
+              )}
               <h3 className="text-lg font-semibold text-gray-900 mb-4">Distribución por Método de Pago</h3>
               <ResponsiveContainer width="100%" height={220}>
                 <PieChart>
@@ -517,7 +547,12 @@ const SalesReportsView = ({
 
           {/* Top 5 productos más vendidos */}
           {topProducts.length > 0 && (
-            <div className="bg-white rounded-2xl shadow p-6">
+            <div className="bg-white rounded-2xl shadow p-6 relative">
+              {refreshing && (
+                <div className="absolute inset-0 bg-white/60 flex items-center justify-center z-10 rounded-2xl">
+                  <div className="spinner w-6 h-6"></div>
+                </div>
+              )}
               <h3 className="text-lg font-semibold text-gray-900 mb-4">Top 5 Productos Más Vendidos</h3>
               <ResponsiveContainer width="100%" height={220}>
                 <BarChart data={topProducts} layout="vertical" margin={{ top: 5, right: 40, left: 10, bottom: 5 }}>
@@ -535,7 +570,12 @@ const SalesReportsView = ({
 
       {/* Desglose por sucursal (solo cuando no hay filtro de sucursal) */}
       {branchFilter === 'all' && Object.keys(stats.branchStats).length > 1 && (
-        <div className="bg-white rounded-2xl shadow p-6 mb-6">
+        <div className="bg-white rounded-2xl shadow p-6 mb-6 relative">
+          {refreshing && (
+            <div className="absolute inset-0 bg-white/60 flex items-center justify-center z-10 rounded-2xl">
+              <div className="spinner w-6 h-6"></div>
+            </div>
+          )}
           <h3 className="text-lg font-semibold text-gray-900 mb-4 flex items-center gap-2">
             <Building2 className="w-5 h-5 text-gray-500" />
             Ventas por Sucursal
@@ -559,7 +599,12 @@ const SalesReportsView = ({
 
       {/* Métodos de pago */}
       {Object.keys(stats.paymentMethods).length > 0 && (
-        <div className="bg-white rounded-2xl shadow p-6 mb-6">
+        <div className="bg-white rounded-2xl shadow p-6 mb-6 relative">
+          {refreshing && (
+            <div className="absolute inset-0 bg-white/60 flex items-center justify-center z-10 rounded-2xl">
+              <div className="spinner w-6 h-6"></div>
+            </div>
+          )}
           <h3 className="text-lg font-semibold text-gray-900 mb-4">Métodos de Pago</h3>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             {Object.entries(stats.paymentMethods).map(([method, data]) => (
