@@ -5151,9 +5151,10 @@ async def get_reporte_ventas(
     """Reemplaza a /sales?for_report=true, que traía TODO el historial de ventas
     (documento completo: items, AFIP, pagos) a memoria de una sola vez y tumbaba
     la instancia apenas se abría Reportes > Ventas. Acá:
-      - Totales/gráfico diario/top productos se calculan iterando el cursor en
-        streaming (sin to_list), con una proyección liviana: el pico de memoria
-        no depende de cuántas ventas haya en el rango.
+      - Totales/gráfico diario/top productos/métodos de pago se calculan con un
+        aggregate() de Mongo ($lookup + $facet): el servidor de base de datos
+        agrupa y neta devoluciones, el backend solo recibe los totales ya
+        agregados (no los documentos completos de cada venta).
       - La tabla solo trae la página pedida, con el detalle completo de esas
         ventas nomás.
     """
@@ -5191,116 +5192,158 @@ async def get_reporte_ventas(
             {"items.nombre": {"$regex": term, "$options": "i"}},
         ]
 
-    # --- Paso 1: stats/gráfico/top productos en streaming, sin materializar la lista completa ---
-    stats_projection = {
-        "id": 1, "fecha": 1, "branch_id": 1, "total": 1, "metodo_pago": 1,
-        "pagos": 1, "estado": 1, "vendido_pedidosya": 1,
-        "items.producto_id": 1, "items.nombre": 1, "items.cantidad": 1, "items.precio_unitario": 1,
-    }
-    total_sales = 0
-    branch_stats: dict = {}
-    product_totals: dict = {}
-    sale_summaries: list = []
-    sale_ids: list = []
+    # --- Paso 1: stats/gráfico/top productos vía agregación en MongoDB (server-side) ---
+    # Antes: streaming + loop en Python sobre cada venta (y sus items), más una query
+    # $in extra para devoluciones. El loop no hacía await (CPU puro), así que además de
+    # lento bloqueaba el event loop para el resto de los requests concurrentes.
+    # Ahora: un solo aggregate() que neta devoluciones vía $lookup indexado y agrupa
+    # todo del lado de Mongo — el backend solo recibe los totales ya agregados.
+    sales_pipeline = [
+        {"$match": query},
+        {"$lookup": {
+            "from": "sale_returns",
+            "localField": "id",
+            "foreignField": "sale_id",
+            "as": "_ret",
+        }},
+        {"$addFields": {
+            "returns_total": {
+                "$sum": {
+                    "$map": {
+                        "input": {
+                            "$filter": {
+                                "input": "$_ret",
+                                "as": "it",
+                                "cond": {"$eq": ["$$it.empresa_id", user.empresa_id]},
+                            }
+                        },
+                        "as": "it",
+                        "in": "$$it.total",
+                    }
+                }
+            },
+            "_pagos_count": {"$size": {"$ifNull": ["$pagos", []]}},
+            "day_key": {"$dateToString": {"format": "%Y-%m-%d", "date": "$fecha", "timezone": "-03:00"}},
+        }},
+        {"$addFields": {
+            "net": {"$max": [0, {"$subtract": ["$total", "$returns_total"]}]},
+        }},
+        {"$facet": {
+            "overall": [{"$group": {
+                "_id": None,
+                "totalSales": {"$sum": 1},
+                "totalRevenue": {"$sum": "$net"},
+                "totalPedidosya": {"$sum": {"$cond": ["$vendido_pedidosya", 1, 0]}},
+                "totalPedidosyaRevenue": {"$sum": {"$cond": ["$vendido_pedidosya", "$net", 0]}},
+            }}],
+            "branch": [{"$group": {
+                "_id": {"$ifNull": ["$branch_id", "global"]},
+                "count": {"$sum": 1},
+                "total": {"$sum": "$total"},
+            }}],
+            "daily": [{"$group": {
+                "_id": "$day_key", "total": {"$sum": "$net"}, "count": {"$sum": 1},
+            }}],
+            "paymentSingle": [
+                {"$match": {"_pagos_count": {"$lte": 1}}},
+                {"$group": {"_id": "$metodo_pago", "count": {"$sum": 1}, "total": {"$sum": "$net"}}},
+            ],
+            "paymentMulti": [
+                {"$match": {"_pagos_count": {"$gt": 1}}},
+                {"$project": {"net": 1, "pagos": 1, "totalPagos": {"$sum": "$pagos.monto"}}},
+                {"$unwind": "$pagos"},
+                {"$project": {
+                    "metodo": "$pagos.metodo",
+                    "share": {
+                        "$cond": [
+                            {"$gt": ["$totalPagos", 0]},
+                            {"$multiply": [{"$divide": ["$pagos.monto", "$totalPagos"]}, "$net"]},
+                            0,
+                        ]
+                    },
+                }},
+                {"$group": {"_id": "$metodo", "count": {"$sum": 1}, "total": {"$sum": "$share"}}},
+            ],
+            "productsGross": [
+                {"$match": {"estado": {"$ne": "cancelado"}}},
+                {"$unwind": "$items"},
+                {"$group": {
+                    "_id": "$items.producto_id",
+                    "nombre": {"$first": "$items.nombre"},
+                    "cantidad": {"$sum": "$items.cantidad"},
+                    "total": {"$sum": {"$multiply": ["$items.cantidad", "$items.precio_unitario"]}},
+                }},
+            ],
+            "ids": [{"$project": {"_id": 0, "id": 1}}],
+        }},
+    ]
+    agg_result = await db.sales.aggregate(sales_pipeline, allowDiskUse=True).to_list(1)
+    facets = agg_result[0] if agg_result else {}
 
-    async for s in db.sales.find(query, stats_projection):
-        sid = s.get("id")
-        sale_ids.append(sid)
-        total_sales += 1
-        total = float(s.get("total") or 0)
-
-        fecha_dt = s.get("fecha")
-        if isinstance(fecha_dt, str):
-            fecha_dt = datetime.fromisoformat(fecha_dt.replace("Z", "+00:00"))
-        if fecha_dt and fecha_dt.tzinfo is None:
-            fecha_dt = fecha_dt.replace(tzinfo=timezone.utc)
-        day_key = fecha_dt.astimezone(AR_TZ).strftime("%Y-%m-%d") if fecha_dt else None
-
-        sale_summaries.append({
-            "id": sid, "total": total, "metodo_pago": s.get("metodo_pago"),
-            "pagos": s.get("pagos") or [], "day_key": day_key,
-            "vendido_pedidosya": bool(s.get("vendido_pedidosya")),
-        })
-
-        bkey = s.get("branch_id") or "global"
-        bs = branch_stats.setdefault(bkey, {"count": 0, "total": 0.0})
-        bs["count"] += 1
-        bs["total"] += total
-
-        if s.get("estado") != "cancelado":
-            for item in s.get("items", []):
-                pkey = item.get("producto_id")
-                if not pkey:
-                    continue
-                qty = float(item.get("cantidad") or 0)
-                precio = float(item.get("precio_unitario") or 0)
-                pt = product_totals.setdefault(pkey, {"nombre": item.get("nombre") or pkey, "cantidad": 0.0, "total": 0.0})
-                pt["cantidad"] += qty
-                pt["total"] += qty * precio
-
-    # --- Paso 2: netear con devoluciones de esas mismas ventas ---
-    returns_by_sale: dict = {}
-    if sale_ids:
-        async for r in db.sale_returns.find(
-            {"sale_id": {"$in": sale_ids}, "empresa_id": user.empresa_id},
-            {"sale_id": 1, "total": 1, "items.producto_id": 1, "items.cantidad": 1, "items.precio_unitario": 1},
-        ):
-            rid = r.get("sale_id")
-            returns_by_sale[rid] = returns_by_sale.get(rid, 0.0) + float(r.get("total") or 0)
-            for item in r.get("items", []):
-                pkey = item.get("producto_id")
-                if pkey in product_totals:
-                    qty = float(item.get("cantidad") or 0)
-                    product_totals[pkey]["cantidad"] -= qty
-                    product_totals[pkey]["total"] -= qty * float(item.get("precio_unitario") or 0)
-
-    total_revenue = 0.0
-    pedidosya_sales = 0
-    pedidosya_revenue = 0.0
-    payment_methods: dict = {}
-    daily: dict = {}
-    for s in sale_summaries:
-        net = max(0.0, s["total"] - returns_by_sale.get(s["id"], 0.0))
-        total_revenue += net
-        if s["vendido_pedidosya"]:
-            pedidosya_sales += 1
-            pedidosya_revenue += net
-
-        if s["day_key"]:
-            d = daily.setdefault(s["day_key"], {"total": 0.0, "count": 0})
-            d["total"] += net
-            d["count"] += 1
-
-        pagos = s["pagos"]
-        if pagos and len(pagos) > 1:
-            total_pagos = sum(p.get("monto", 0) for p in pagos)
-            for p in pagos:
-                key = p.get("metodo")
-                share = (p.get("monto", 0) / total_pagos * net) if total_pagos > 0 else 0.0
-                pm = payment_methods.setdefault(key, {"count": 0, "total": 0.0})
-                pm["count"] += 1
-                pm["total"] += share
-        else:
-            key = s["metodo_pago"]
-            pm = payment_methods.setdefault(key, {"count": 0, "total": 0.0})
-            pm["count"] += 1
-            pm["total"] += net
-
+    overall = (facets.get("overall") or [{}])[0]
+    total_sales = overall.get("totalSales", 0)
+    total_revenue = float(overall.get("totalRevenue", 0.0))
+    pedidosya_sales = overall.get("totalPedidosya", 0)
+    pedidosya_revenue = float(overall.get("totalPedidosyaRevenue", 0.0))
     average_sale = (total_revenue / total_sales) if total_sales else 0.0
 
-    branches_list = await db.branches.find({"empresa_id": user.empresa_id}, {"id": 1, "nombre": 1}).to_list(1000)
-    branch_name_map = {b["id"]: b["nombre"] for b in branches_list}
-    for bkey, bs in branch_stats.items():
-        bs["total"] = round(bs["total"], 2)
-        bs["nombre"] = branch_name_map.get(bkey, "Sin sucursal" if bkey == "global" else bkey)
+    sale_ids = [d["id"] for d in facets.get("ids", []) if d.get("id")]
 
+    branch_stats: dict = {}
+    for b in facets.get("branch", []):
+        bkey = b["_id"] or "global"
+        branch_stats[bkey] = {"count": b.get("count", 0), "total": round(float(b.get("total", 0.0)), 2)}
+
+    payment_methods: dict = {}
+    for grp in (facets.get("paymentSingle", []), facets.get("paymentMulti", [])):
+        for p in grp:
+            key = p["_id"]
+            pm = payment_methods.setdefault(key, {"count": 0, "total": 0.0})
+            pm["count"] += p.get("count", 0)
+            pm["total"] += float(p.get("total", 0.0))
     for pm in payment_methods.values():
         pm["total"] = round(pm["total"], 2)
 
     daily_list = sorted([
-        {"key": k, "fecha": f"{k[8:10]}/{k[5:7]}", "total": round(v["total"], 2), "count": v["count"]}
-        for k, v in daily.items()
+        {
+            "key": d["_id"], "fecha": f"{d['_id'][8:10]}/{d['_id'][5:7]}",
+            "total": round(float(d.get("total", 0.0)), 2), "count": d.get("count", 0),
+        }
+        for d in facets.get("daily", []) if d.get("_id")
     ], key=lambda x: x["key"])
+
+    product_totals: dict = {}
+    for p in facets.get("productsGross", []):
+        pkey = p["_id"]
+        if not pkey:
+            continue
+        product_totals[pkey] = {
+            "nombre": p.get("nombre") or pkey,
+            "cantidad": float(p.get("cantidad", 0.0)),
+            "total": float(p.get("total", 0.0)),
+        }
+
+    # --- Paso 2: netear top productos contra devoluciones de esas mismas ventas ---
+    if sale_ids:
+        returns_products_pipeline = [
+            {"$match": {"sale_id": {"$in": sale_ids}, "empresa_id": user.empresa_id}},
+            {"$unwind": "$items"},
+            {"$group": {
+                "_id": "$items.producto_id",
+                "cantidad": {"$sum": "$items.cantidad"},
+                "total": {"$sum": {"$multiply": ["$items.cantidad", "$items.precio_unitario"]}},
+            }},
+        ]
+        async for r in db.sale_returns.aggregate(returns_products_pipeline):
+            pkey = r["_id"]
+            if pkey in product_totals:
+                product_totals[pkey]["cantidad"] -= float(r.get("cantidad", 0.0))
+                product_totals[pkey]["total"] -= float(r.get("total", 0.0))
+
+    branches_list = await db.branches.find({"empresa_id": user.empresa_id}, {"id": 1, "nombre": 1}).to_list(1000)
+    branch_name_map = {b["id"]: b["nombre"] for b in branches_list}
+    for bkey, bs in branch_stats.items():
+        bs["nombre"] = branch_name_map.get(bkey, "Sin sucursal" if bkey == "global" else bkey)
 
     top_products = sorted(
         [{"nombre": p["nombre"], "cantidad": round(p["cantidad"], 2), "total": round(p["total"], 2)}
@@ -5313,6 +5356,16 @@ async def get_reporte_ventas(
 
     # --- Paso 3: página de detalle completo para la tabla ---
     raw_page = await db.sales.find(query).sort("fecha", -1).skip((page - 1) * per_page).limit(per_page).to_list(per_page)
+    page_sale_ids = [s.get("id") for s in raw_page if s.get("id")]
+    page_returns_by_sale: dict = {}
+    if page_sale_ids:
+        async for r in db.sale_returns.find(
+            {"sale_id": {"$in": page_sale_ids}, "empresa_id": user.empresa_id},
+            {"sale_id": 1, "total": 1},
+        ):
+            rid = r.get("sale_id")
+            page_returns_by_sale[rid] = page_returns_by_sale.get(rid, 0.0) + float(r.get("total") or 0)
+
     items = []
     for sale in raw_page:
         try:
@@ -5321,7 +5374,7 @@ async def get_reporte_ventas(
             logger.warning(f"Skipping invalid sale {sale.get('id')} in reporte de ventas: {e}")
             continue
         item = sale_obj.dict()
-        item["net_total"] = round(max(0.0, sale_obj.total - returns_by_sale.get(sale_obj.id, 0.0)), 2)
+        item["net_total"] = round(max(0.0, sale_obj.total - page_returns_by_sale.get(sale_obj.id, 0.0)), 2)
         items.append(item)
 
     # --- Notas de crédito de las ventas del rango filtrado (sección de la tabla) ---
@@ -5333,7 +5386,7 @@ async def get_reporte_ventas(
             except Exception:
                 continue
 
-    del sale_summaries, product_totals, returns_by_sale
+    del product_totals
     _trim_memory()
 
     return {
