@@ -85,6 +85,17 @@ const Sidebar = ({ isOpen, onClose, stockAlertCount = 0, notifCount = 0 }) => {
   const { user, logout, modulosActivos, activeBranch, userBranches, openBranchSelector, isImpersonating, impersonationEmpresa, stopImpersonation } = useContext(AuthContext);
   const location = useLocation();
   const [config, setConfig] = useState(null);
+  const [isCollapsed, setIsCollapsed] = useState(
+    () => localStorage.getItem('sidebar-collapsed') === 'true'
+  );
+
+  const toggleCollapsed = () => {
+    setIsCollapsed(prev => {
+      const next = !prev;
+      localStorage.setItem('sidebar-collapsed', String(next));
+      return next;
+    });
+  };
 
   useEffect(() => {
     fetchConfiguration();
@@ -143,6 +154,8 @@ const Sidebar = ({ isOpen, onClose, stockAlertCount = 0, notifCount = 0 }) => {
       isImpersonating={isImpersonating}
       impersonationEmpresa={impersonationEmpresa}
       onStopImpersonation={stopImpersonation}
+      isCollapsed={isCollapsed}
+      onToggleCollapse={toggleCollapsed}
     />
   );
 };

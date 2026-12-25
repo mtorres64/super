@@ -1,7 +1,7 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import PulsLogo from '../PulsLogo';
-import { LogOut, X, ArrowLeftRight, Settings, Shield, ArrowLeft } from 'lucide-react';
+import { LogOut, X, ArrowLeftRight, Settings, Shield, ArrowLeft, ChevronLeft } from 'lucide-react';
 
 const SidebarView = ({
   isOpen,
@@ -19,11 +19,21 @@ const SidebarView = ({
   isImpersonating,
   impersonationEmpresa,
   onStopImpersonation,
+  isCollapsed,
+  onToggleCollapse,
 }) => {
   return (
-    <div className={`sidebar ${isOpen ? 'sidebar-open' : ''}`}>
+    <div className={`sidebar ${isOpen ? 'sidebar-open' : ''} ${isCollapsed ? 'sidebar-collapsed' : ''}`}>
       <button className="sidebar-close" onClick={onClose}>
         <X className="w-5 h-5" />
+      </button>
+
+      <button
+        className="sidebar-collapse-toggle"
+        onClick={onToggleCollapse}
+        title={isCollapsed ? 'Expandir menú' : 'Colapsar menú'}
+      >
+        <ChevronLeft className="w-4 h-4" />
       </button>
 
       <div className="sidebar-header">
@@ -36,7 +46,7 @@ const SidebarView = ({
                 style={{ width: 'auto', maxWidth: 44, objectFit: 'contain', borderRadius: 4, alignSelf: 'stretch' }}
               />
             )}
-            <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: 2 }}>
+            <div className="sidebar-brand-text" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: 2 }}>
               <span style={{ fontWeight: 700, fontSize: '1rem', color: 'inherit', lineHeight: 1.2 }}>
                 {config.company_name}
               </span>
@@ -60,16 +70,19 @@ const SidebarView = ({
             to={path}
             className={`nav-item ${isActive(path) ? 'active' : ''}`}
             onClick={onClose}
+            title={isCollapsed ? (path === '/pedidosya' ? 'Catálogo' : label) : undefined}
           >
             <Icon className="w-5 h-5" />
-            {path === '/pedidosya' ? (
-              <>
-                Catálogo
-                <img src="/pedidosya-icon.png" alt="PedidosYa" className="pedidosya-icon" />
-              </>
-            ) : (
-              label
-            )}
+            <span className="nav-label">
+              {path === '/pedidosya' ? (
+                <>
+                  Catálogo
+                  <img src="/pedidosya-icon.png" alt="PedidosYa" className="pedidosya-icon" />
+                </>
+              ) : (
+                label
+              )}
+            </span>
             {path === '/dashboard' && notifCount > 0 && (
               <span className="nav-stock-badge">
                 {notifCount > 99 ? '99+' : notifCount}
@@ -80,7 +93,7 @@ const SidebarView = ({
       </nav>
 
       {isImpersonating && (
-        <div style={{ margin: '0 10px 8px', background: '#ea580c', borderRadius: 10, padding: '10px 12px', color: 'white' }}>
+        <div className="sidebar-impersonation" style={{ margin: '0 10px 8px', background: '#ea580c', borderRadius: 10, padding: '10px 12px', color: 'white' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.7rem', fontWeight: 600, marginBottom: 3, opacity: 0.85 }}>
             <Shield size={12} />
             Modo impersonación
@@ -134,7 +147,7 @@ const SidebarView = ({
               </div>
             </div>
           )}
-          <div className="shrink-0 flex flex-col gap-0.5">
+          <div className="sidebar-footer-actions shrink-0 flex flex-col gap-0.5">
             {canSwitchBranch && (
               <button
                 onClick={onSwitchBranch}
@@ -159,9 +172,10 @@ const SidebarView = ({
         <button
           onClick={onLogout}
           className="btn btn-secondary w-full btn-sm"
+          title="Cerrar Sesión"
         >
           <LogOut className="w-4 h-4" />
-          Cerrar Sesión
+          <span className="nav-label">Cerrar Sesión</span>
         </button>
       </div>
     </div>

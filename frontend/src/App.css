@@ -1788,6 +1788,37 @@ html.dark .invoice-section-btn:hover {
   display: flex;
   flex-direction: column;
   flex-shrink: 0;
+  position: relative;
+  transition: width 0.2s ease;
+}
+
+.sidebar-collapse-toggle {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  position: absolute;
+  top: 1.25rem;
+  right: -0.6875rem;
+  width: 1.375rem;
+  height: 1.375rem;
+  background: #ffffff;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-full);
+  color: var(--gray-400);
+  cursor: pointer;
+  z-index: 10;
+  padding: 0;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+  transition: color var(--transition-fast), background-color var(--transition-fast);
+}
+
+.sidebar-collapse-toggle:hover {
+  color: var(--gray-700);
+  background: var(--gray-100);
+}
+
+.sidebar-collapse-toggle svg {
+  transition: transform 0.2s ease;
 }
 
 .sidebar-header {
@@ -1812,6 +1843,7 @@ html.dark .invoice-section-btn:hover {
 
 .nav-item {
   display: flex;
+  position: relative;
   padding: 0.5625rem 0.75rem;
   color: var(--gray-500);
   text-decoration: none;
@@ -1833,6 +1865,13 @@ html.dark .invoice-section-btn:hover {
   background: var(--primary-bg);
   color: var(--primary);
   font-weight: 600;
+}
+
+.nav-label {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
 }
 
 .pedidosya-icon {
@@ -1891,6 +1930,69 @@ html.dark .invoice-section-btn:hover {
 .user-details p {
   font-size: 0.75rem;
   color: var(--gray-500);
+}
+
+/* Collapsed sidebar: icons only (desktop only) */
+@media (min-width: 769px) {
+  .sidebar-collapse-toggle {
+    display: flex;
+  }
+
+  .sidebar.sidebar-collapsed {
+    width: 72px;
+  }
+
+  .sidebar.sidebar-collapsed .sidebar-brand-text,
+  .sidebar.sidebar-collapsed .nav-label,
+  .sidebar.sidebar-collapsed .user-details,
+  .sidebar.sidebar-collapsed .sidebar-footer-actions,
+  .sidebar.sidebar-collapsed .sidebar-impersonation {
+    display: none;
+  }
+
+  .sidebar.sidebar-collapsed .sidebar-collapse-toggle svg {
+    transform: rotate(180deg);
+  }
+
+  .sidebar.sidebar-collapsed .sidebar-header {
+    display: flex;
+    justify-content: center;
+    padding: 1.125rem 0.5rem 0.875rem;
+  }
+
+  .sidebar.sidebar-collapsed .sidebar-nav {
+    padding: 0.5rem 0.75rem;
+  }
+
+  .sidebar.sidebar-collapsed .nav-item {
+    justify-content: center;
+    gap: 0;
+  }
+
+  .sidebar.sidebar-collapsed .nav-item .nav-stock-badge {
+    position: absolute;
+    top: 6px;
+    right: 14px;
+    width: 8px;
+    height: 8px;
+    min-width: 0;
+    padding: 0;
+    font-size: 0;
+  }
+
+  .sidebar.sidebar-collapsed .sidebar-footer {
+    padding: 0.875rem 0.5rem;
+  }
+
+  .sidebar.sidebar-collapsed .user-info {
+    justify-content: center;
+    margin-bottom: 0.625rem;
+  }
+
+  .sidebar.sidebar-collapsed .btn.w-full.btn-sm {
+    padding-left: 0;
+    padding-right: 0;
+  }
 }
 
 /* ================================================
@@ -3025,6 +3127,10 @@ html.dark .table-container,
 html.dark .mobile-topbar,
 html.dark .login-card,
 html.dark .login-panel-right {
+  background: #1e1e1e;
+}
+
+html.dark .sidebar-collapse-toggle {
   background: #1e1e1e;
 }
 

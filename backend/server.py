@@ -4703,24 +4703,131 @@ async def get_reporte_margenes(
     if branch_id and branch_id != "all":
         filtro["branch_id"] = branch_id
 
-    # Proyección: este reporte solo necesita fecha/sucursal/items, no hace falta traer
-    # los campos de AFIP/cliente/pago de cada venta a memoria.
-    sales = await db.sales.find(filtro, {
-        "id": 1, "fecha": 1, "branch_id": 1, "numero_factura": 1,
-        "items.producto_id": 1, "items.nombre": 1, "items.cantidad": 1,
-        "items.precio_unitario": 1, "items.subtotal": 1, "items.total": 1,
-        "items.costo_unitario": 1,
-    }).sort("fecha", 1).to_list(100000)
+    # Antes: traía TODAS las ventas del rango completas (con items) a memoria y
+    # hacía un loop en Python anidado por venta y por ítem (float(), armado de 4
+    # diccionarios de agregación a mano) — el mismo anti-patrón, y el mismo costo,
+    # que tenía /reportes/ventas. Ahora el cálculo por ítem lo hace Mongo; acá
+    # solo se itera el resultado YA resumido por venta (liviano) para rearmar las
+    # 4 agregaciones (por_fecha/por_dia_semana/por_sucursal/resumen) y la lista
+    # por_venta, que la pantalla necesita completa (no paginada) para los modales
+    # de detalle.
+    #
+    # El costo de branch_products (ítems sin costo_unitario propio guardado —
+    # en la práctica, casi todos) NO va como $lookup dentro del pipeline
+    # principal: probado contra datos reales, ese $lookup corrido por cada uno
+    # de los ~31k ítems del mes tardaba 6s. En cambio se resuelve con UNA sola
+    # query chica, agrupando primero los pares (producto, sucursal) realmente
+    # usados (~2.3k en vez de 31k) y trayendo su costo actual de una vez.
+    SUBTOTAL_VENTA_EXPR = {
+        "$let": {
+            "vars": {
+                "s1": {"$ifNull": ["$items.subtotal", 0]},
+                "s2": {"$ifNull": ["$items.total", 0]},
+            },
+            "in": {
+                "$cond": [
+                    {"$ne": ["$$s1", 0]}, "$$s1",
+                    {"$cond": [
+                        {"$ne": ["$$s2", 0]}, "$$s2",
+                        {"$multiply": [{"$ifNull": ["$items.cantidad", 0]}, {"$ifNull": ["$items.precio_unitario", 0]}]},
+                    ]},
+                ]
+            },
+        }
+    }
+    margenes_pipeline = [
+        {"$match": filtro},
+        {"$addFields": {
+            "fecha_dia": {"$dateToString": {"format": "%Y-%m-%d", "date": "$fecha", "timezone": "-03:00"}},
+            # Mongo $dayOfWeek: domingo=1..sábado=7. Python weekday(): lunes=0..domingo=6.
+            "dia_numero": {"$mod": [{"$add": [{"$dayOfWeek": {"date": "$fecha", "timezone": "-03:00"}}, 5]}, 7]},
+        }},
+        {"$unwind": {"path": "$items", "preserveNullAndEmptyArrays": True}},
+        {"$addFields": {
+            "_qty": {"$ifNull": ["$items.cantidad", 0]},
+            "_subtotal_venta": SUBTOTAL_VENTA_EXPR,
+            # $ifNull normaliza "campo ausente" a null explícito: comparar un
+            # campo ausente con $eq/$ne contra null da siempre false en Mongo
+            # (missing != null), así que sin este $ifNull la detección de
+            # "sin costo" de más abajo nunca dispara.
+            "_costo_unit": {"$ifNull": ["$items.costo_unitario", None]},
+        }},
+        {"$addFields": {
+            "_subtotal_costo": {"$cond": [{"$ne": ["$_costo_unit", None]}, {"$multiply": ["$_qty", "$_costo_unit"]}, None]},
+        }},
+        {"$addFields": {
+            "_item_margen": {"$cond": [{"$ne": ["$_subtotal_costo", None]}, {"$subtract": ["$_subtotal_venta", "$_subtotal_costo"]}, None]},
+        }},
+        {"$addFields": {
+            "_item_margen_pct": {
+                "$cond": [
+                    {"$and": [{"$ne": ["$_subtotal_costo", None]}, {"$gt": ["$_subtotal_costo", 0]}]},
+                    {"$multiply": [{"$divide": ["$_item_margen", "$_subtotal_costo"]}, 100]},
+                    None,
+                ]
+            },
+        }},
+        {"$group": {
+            "_id": "$id",
+            "fecha": {"$first": "$fecha"},
+            "fecha_dia": {"$first": "$fecha_dia"},
+            "dia_numero": {"$first": "$dia_numero"},
+            "branch_id": {"$first": "$branch_id"},
+            "numero_factura": {"$first": "$numero_factura"},
+            "sale_ventas": {"$sum": "$_subtotal_venta"},
+            "sale_costo": {"$sum": {"$ifNull": ["$_subtotal_costo", 0]}},
+            "items_detalle": {"$push": {
+                "$cond": [
+                    {"$eq": ["$items", None]},
+                    "$$REMOVE",
+                    {
+                        "producto_id": "$items.producto_id",
+                        "nombre": {"$ifNull": ["$items.nombre", ""]},
+                        "cantidad": "$_qty",
+                        "subtotal_venta": {"$round": ["$_subtotal_venta", 2]},
+                        "subtotal_costo": {"$cond": [{"$ne": ["$_subtotal_costo", None]}, {"$round": ["$_subtotal_costo", 2]}, None]},
+                        "margen": {"$cond": [{"$ne": ["$_item_margen", None]}, {"$round": ["$_item_margen", 2]}, None]},
+                        "margen_pct": {"$cond": [{"$ne": ["$_item_margen_pct", None]}, {"$round": ["$_item_margen_pct", 2]}, None]},
+                        "_sin_costo": {"$eq": ["$_costo_unit", None]},
+                        "_venta_raw": "$_subtotal_venta",
+                    },
+                ]
+            }},
+        }},
+        {"$addFields": {
+            "sale_margen": {"$subtract": ["$sale_ventas", "$sale_costo"]},
+            "sale_margen_pct": {
+                "$cond": [
+                    {"$gt": ["$sale_costo", 0]},
+                    {"$multiply": [{"$divide": [{"$subtract": ["$sale_ventas", "$sale_costo"]}, "$sale_costo"]}, 100]},
+                    None,
+                ]
+            },
+        }},
+        {"$sort": {"fecha": 1}},
+    ]
 
-    # Costo actual de branch_products, SOLO como fallback para ventas anteriores al fix
-    # que no tienen costo_unitario guardado en el ítem (snapshot al momento de vender).
-    product_ids = list({item["producto_id"] for s in sales for item in s.get("items", [])})
-    branch_ids_needed = list({s.get("branch_id") for s in sales if s.get("branch_id")})
-    bp_cursor = await db.branch_products.find(
-        {"product_id": {"$in": product_ids}, "branch_id": {"$in": branch_ids_needed}, "empresa_id": user.empresa_id},
-        {"product_id": 1, "branch_id": 1, "costo": 1}
-    ).to_list(100000)
-    costo_map = {(bp["product_id"], bp["branch_id"]): bp.get("costo") for bp in bp_cursor}
+    # Costo actual de branch_products, para los ítems que no tienen
+    # costo_unitario guardado. Primero se agrupan los pares (producto_id,
+    # branch_id) realmente usados por los ítems faltantes de este rango —
+    # muchos menos que la cantidad de ítems — y se resuelven con una sola
+    # query $in, en vez de un $lookup corrido por cada ítem.
+    faltantes_pipeline = [
+        {"$match": filtro},
+        {"$unwind": "$items"},
+        {"$match": {"items.costo_unitario": None}},
+        {"$group": {"_id": {"pid": "$items.producto_id", "bid": "$branch_id"}}},
+    ]
+    faltantes = await db.sales.aggregate(faltantes_pipeline).to_list(10000)
+    costo_map: dict = {}
+    if faltantes:
+        product_ids = list({f["_id"]["pid"] for f in faltantes if f["_id"]["pid"]})
+        branch_ids_needed = list({f["_id"]["bid"] for f in faltantes if f["_id"]["bid"]})
+        bp_cursor = await db.branch_products.find(
+            {"product_id": {"$in": product_ids}, "branch_id": {"$in": branch_ids_needed}, "empresa_id": user.empresa_id},
+            {"product_id": 1, "branch_id": 1, "costo": 1}
+        ).to_list(100000)
+        costo_map = {(bp["product_id"], bp["branch_id"]): bp.get("costo") for bp in bp_cursor}
 
     # Cargar nombres de sucursales
     branches_list = await db.branches.find({"empresa_id": user.empresa_id}, {"id": 1, "nombre": 1}).to_list(1000)
@@ -4737,50 +4844,33 @@ async def get_reporte_margenes(
     total_margen = 0.0
     num_ventas = 0
 
-    for s in sales:
-        fecha_dt = s.get("fecha")
-        if isinstance(fecha_dt, str):
-            fecha_dt = datetime.fromisoformat(fecha_dt.replace("Z", "+00:00"))
-        if fecha_dt.tzinfo is None:
-            fecha_dt = fecha_dt.replace(tzinfo=timezone.utc)
-        fecha_local = fecha_dt.astimezone(AR_TZ)
-        fecha_dia = fecha_local.strftime("%Y-%m-%d")
-        dia_numero = fecha_local.weekday()  # 0=lunes
+    async for s in db.sales.aggregate(margenes_pipeline, allowDiskUse=True):
+        fecha_dia = s["fecha_dia"]
+        dia_numero = s["dia_numero"]
+        sale_ventas = float(s.get("sale_ventas") or 0)
+        sale_costo = float(s.get("sale_costo") or 0)
+        items_detalle = s.get("items_detalle", [])
 
-        sale_ventas = 0.0
-        sale_costo = 0.0
-        items_detalle = []
-
-        for item in s.get("items", []):
-            pid = item.get("producto_id")
-            bid = s.get("branch_id")
-            qty = float(item.get("cantidad", 0))
-            precio = float(item.get("precio_unitario", 0))
-            subtotal_venta = float(item.get("subtotal") or item.get("total") or (qty * precio))
-            # Costo al momento de la venta si quedó guardado (ventas posteriores al fix);
-            # si no, costo actual como aproximación (ventas viejas, sin snapshot).
-            costo_unit = item.get("costo_unitario")
-            if costo_unit is None:
-                costo_unit = costo_map.get((pid, bid))
-            subtotal_costo = qty * costo_unit if costo_unit is not None else None
-            margen_item = (subtotal_venta - subtotal_costo) if subtotal_costo is not None else None
-            margen_pct_item = (margen_item / subtotal_costo * 100) if (subtotal_costo and subtotal_costo > 0) else None
-
-            sale_ventas += subtotal_venta
-            if subtotal_costo is not None:
-                sale_costo += subtotal_costo
-
-            items_detalle.append({
-                "nombre": item.get("nombre", ""),
-                "cantidad": qty,
-                "subtotal_venta": round(subtotal_venta, 2),
-                "subtotal_costo": round(subtotal_costo, 2) if subtotal_costo is not None else None,
-                "margen": round(margen_item, 2) if margen_item is not None else None,
-                "margen_pct": round(margen_pct_item, 2) if margen_pct_item is not None else None,
-            })
+        # Parche: ítems sin costo_unitario guardado, resueltos con el costo
+        # actual de branch_products (costo_map, armado arriba para el conjunto
+        # chico de productos/sucursales que realmente lo necesitan).
+        branch_id_sale = s.get("branch_id")
+        for it in items_detalle:
+            sin_costo = it.pop("_sin_costo", False)
+            venta_raw = it.pop("_venta_raw", it["subtotal_venta"])
+            if sin_costo and costo_map:
+                costo_unit = costo_map.get((it.get("producto_id"), branch_id_sale))
+                if costo_unit is not None:
+                    subtotal_costo = it["cantidad"] * costo_unit
+                    margen = venta_raw - subtotal_costo
+                    it["subtotal_costo"] = round(subtotal_costo, 2)
+                    it["margen"] = round(margen, 2)
+                    it["margen_pct"] = round(margen / subtotal_costo * 100, 2) if subtotal_costo > 0 else None
+                    sale_costo += subtotal_costo
+            it.pop("producto_id", None)
 
         sale_margen = sale_ventas - sale_costo
-        sale_margen_pct = (sale_margen / sale_costo * 100) if sale_costo > 0 else None
+        sale_margen_pct = round(sale_margen / sale_costo * 100, 2) if sale_costo > 0 else None
 
         # Acumulado global
         total_ventas += sale_ventas
@@ -4819,18 +4909,18 @@ async def get_reporte_margenes(
 
         # Por venta
         por_venta_list.append({
-            "sale_id": s.get("id"),
-            "fecha": s.get("fecha").isoformat() if hasattr(s.get("fecha"), "isoformat") else str(s.get("fecha")),
+            "sale_id": s.get("_id"),
+            "fecha": s["fecha"].isoformat() if hasattr(s.get("fecha"), "isoformat") else str(s.get("fecha")),
             "fecha_dia": fecha_dia,
             "dia_semana": dia_numero,
             "branch_id": s.get("branch_id"),
-            "branch_nombre": branch_name_map.get(s.get("branch_id", ""), "Sin sucursal"),
+            "branch_nombre": branch_name_map.get(s.get("branch_id") or "", "Sin sucursal"),
             "numero_factura": s.get("numero_factura"),
             "ventas_total": round(sale_ventas, 2),
             "costo_total": round(sale_costo, 2),
             "margen_total": round(sale_margen, 2),
             "margen_pct": round(sale_margen_pct, 2) if sale_margen_pct is not None else None,
-            "items": items_detalle,
+            "items": s.get("items_detalle", []),
         })
 
     def _pct(margen, costo):
@@ -4888,7 +4978,6 @@ async def get_reporte_margenes(
         "por_sucursal": por_sucursal_list,
         "por_venta": por_venta_list,
     }
-    del sales, bp_cursor, por_venta_list
     _trim_memory()
     return resultado
 
