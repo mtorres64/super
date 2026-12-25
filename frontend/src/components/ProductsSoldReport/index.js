@@ -13,6 +13,7 @@ const ProductsSoldReport = () => {
   const [reportData, setReportData] = useState([]);
   const [branches, setBranches] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [initialLoad, setInitialLoad] = useState(true);
   const [generatingPdf, setGeneratingPdf] = useState(false);
   const [dateFilter, setDateFilter] = useState('month');
   const [customDateFrom, setCustomDateFrom] = useState('');
@@ -102,6 +103,7 @@ const ProductsSoldReport = () => {
       toast.error('Error al cargar el reporte');
     } finally {
       setLoading(false);
+      setInitialLoad(false);
     }
   }, [getDateRange]);
 
@@ -291,7 +293,7 @@ const ProductsSoldReport = () => {
     toast.success('Reporte exportado exitosamente');
   };
 
-  const filteredData = loading ? [] : getFilteredData();
+  const filteredData = getFilteredData();
   const { sortedItems, sortConfig, requestSort } = useSortableData(filteredData);
   const stats = calculateStats(filteredData);
   const totalPages = Math.ceil(sortedItems.length / itemsPerPage);
@@ -308,7 +310,7 @@ const ProductsSoldReport = () => {
     : null;
   const movimientosRange = getDateRange();
 
-  if (loading) {
+  if (initialLoad) {
     return (
       <div className="p-6 flex items-center justify-center h-64">
         <div className="spinner w-8 h-8" />
@@ -318,6 +320,7 @@ const ProductsSoldReport = () => {
 
   return (
     <ProductsSoldReportView
+      refreshing={loading}
       pagedItems={pagedItems}
       sortedItems={sortedItems}
       sortConfig={sortConfig}

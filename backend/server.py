@@ -599,6 +599,19 @@ def _validar_rango_fechas(desde_local: datetime, hasta_local: datetime, max_dias
         )
 
 
+def _prefix_query_fields(q: dict, prefix: str) -> dict:
+    """Reescribe un filtro de `sales` para aplicarlo sobre el sub-documento `prefix`
+    de un doc ya unido (p. ej. tras un $lookup de sales dentro de sale_returns o
+    credit_notes), sin tener que pasarle a Mongo la lista de IDs de venta ya filtradas."""
+    out = {}
+    for k, v in q.items():
+        if k == "$or":
+            out["$or"] = [_prefix_query_fields(clause, prefix) for clause in v]
+        else:
+            out[f"{prefix}.{k}"] = v
+    return out
+
+
 # --- Empresa models ---
 class Empresa(BaseModel):
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))
@@ -5192,49 +5205,26 @@ async def get_reporte_ventas(
             {"items.nombre": {"$regex": term, "$options": "i"}},
         ]
 
-    # --- Paso 1: stats/gráfico/top productos vía agregación en MongoDB (server-side) ---
-    # Antes: streaming + loop en Python sobre cada venta (y sus items), más una query
-    # $in extra para devoluciones. El loop no hacía await (CPU puro), así que además de
-    # lento bloqueaba el event loop para el resto de los requests concurrentes.
-    # Ahora: un solo aggregate() que neta devoluciones vía $lookup indexado y agrupa
-    # todo del lado de Mongo — el backend solo recibe los totales ya agregados.
+    # --- Paso 1: stats/gráfico/top productos vía agregación en MongoDB, en bruto (sin netear) ---
+    # Nota de la vuelta anterior: netear devoluciones con un $lookup sale_id->sales
+    # corrido una vez POR VENTA (15k+ lookups) seguía siendo lento (~27s) aunque ya
+    # no hubiera loop en Python, porque casi ninguna venta tiene devolución: la
+    # inmensa mayoría de esos lookups no encuentran nada. Ahora el join va al revés:
+    # arrancamos desde `sale_returns` (que es chiquito, acá 73 devoluciones contra
+    # 27k ventas) y lo unimos hacia la venta dueña — O(devoluciones), no O(ventas).
     sales_pipeline = [
         {"$match": query},
-        {"$lookup": {
-            "from": "sale_returns",
-            "localField": "id",
-            "foreignField": "sale_id",
-            "as": "_ret",
-        }},
         {"$addFields": {
-            "returns_total": {
-                "$sum": {
-                    "$map": {
-                        "input": {
-                            "$filter": {
-                                "input": "$_ret",
-                                "as": "it",
-                                "cond": {"$eq": ["$$it.empresa_id", user.empresa_id]},
-                            }
-                        },
-                        "as": "it",
-                        "in": "$$it.total",
-                    }
-                }
-            },
             "_pagos_count": {"$size": {"$ifNull": ["$pagos", []]}},
             "day_key": {"$dateToString": {"format": "%Y-%m-%d", "date": "$fecha", "timezone": "-03:00"}},
-        }},
-        {"$addFields": {
-            "net": {"$max": [0, {"$subtract": ["$total", "$returns_total"]}]},
         }},
         {"$facet": {
             "overall": [{"$group": {
                 "_id": None,
                 "totalSales": {"$sum": 1},
-                "totalRevenue": {"$sum": "$net"},
+                "totalRevenue": {"$sum": "$total"},
                 "totalPedidosya": {"$sum": {"$cond": ["$vendido_pedidosya", 1, 0]}},
-                "totalPedidosyaRevenue": {"$sum": {"$cond": ["$vendido_pedidosya", "$net", 0]}},
+                "totalPedidosyaRevenue": {"$sum": {"$cond": ["$vendido_pedidosya", "$total", 0]}},
             }}],
             "branch": [{"$group": {
                 "_id": {"$ifNull": ["$branch_id", "global"]},
@@ -5242,22 +5232,22 @@ async def get_reporte_ventas(
                 "total": {"$sum": "$total"},
             }}],
             "daily": [{"$group": {
-                "_id": "$day_key", "total": {"$sum": "$net"}, "count": {"$sum": 1},
+                "_id": "$day_key", "total": {"$sum": "$total"}, "count": {"$sum": 1},
             }}],
             "paymentSingle": [
                 {"$match": {"_pagos_count": {"$lte": 1}}},
-                {"$group": {"_id": "$metodo_pago", "count": {"$sum": 1}, "total": {"$sum": "$net"}}},
+                {"$group": {"_id": "$metodo_pago", "count": {"$sum": 1}, "total": {"$sum": "$total"}}},
             ],
             "paymentMulti": [
                 {"$match": {"_pagos_count": {"$gt": 1}}},
-                {"$project": {"net": 1, "pagos": 1, "totalPagos": {"$sum": "$pagos.monto"}}},
+                {"$project": {"total": 1, "pagos": 1, "totalPagos": {"$sum": "$pagos.monto"}}},
                 {"$unwind": "$pagos"},
                 {"$project": {
                     "metodo": "$pagos.metodo",
                     "share": {
                         "$cond": [
                             {"$gt": ["$totalPagos", 0]},
-                            {"$multiply": [{"$divide": ["$pagos.monto", "$totalPagos"]}, "$net"]},
+                            {"$multiply": [{"$divide": ["$pagos.monto", "$totalPagos"]}, "$total"]},
                             0,
                         ]
                     },
@@ -5274,7 +5264,6 @@ async def get_reporte_ventas(
                     "total": {"$sum": {"$multiply": ["$items.cantidad", "$items.precio_unitario"]}},
                 }},
             ],
-            "ids": [{"$project": {"_id": 0, "id": 1}}],
         }},
     ]
     agg_result = await db.sales.aggregate(sales_pipeline, allowDiskUse=True).to_list(1)
@@ -5283,16 +5272,12 @@ async def get_reporte_ventas(
     overall = (facets.get("overall") or [{}])[0]
     total_sales = overall.get("totalSales", 0)
     total_revenue = float(overall.get("totalRevenue", 0.0))
-    pedidosya_sales = overall.get("totalPedidosya", 0)
     pedidosya_revenue = float(overall.get("totalPedidosyaRevenue", 0.0))
-    average_sale = (total_revenue / total_sales) if total_sales else 0.0
-
-    sale_ids = [d["id"] for d in facets.get("ids", []) if d.get("id")]
 
     branch_stats: dict = {}
     for b in facets.get("branch", []):
         bkey = b["_id"] or "global"
-        branch_stats[bkey] = {"count": b.get("count", 0), "total": round(float(b.get("total", 0.0)), 2)}
+        branch_stats[bkey] = {"count": b.get("count", 0), "total": float(b.get("total", 0.0))}
 
     payment_methods: dict = {}
     for grp in (facets.get("paymentSingle", []), facets.get("paymentMulti", [])):
@@ -5301,16 +5286,11 @@ async def get_reporte_ventas(
             pm = payment_methods.setdefault(key, {"count": 0, "total": 0.0})
             pm["count"] += p.get("count", 0)
             pm["total"] += float(p.get("total", 0.0))
-    for pm in payment_methods.values():
-        pm["total"] = round(pm["total"], 2)
 
-    daily_list = sorted([
-        {
-            "key": d["_id"], "fecha": f"{d['_id'][8:10]}/{d['_id'][5:7]}",
-            "total": round(float(d.get("total", 0.0)), 2), "count": d.get("count", 0),
-        }
+    daily: dict = {
+        d["_id"]: {"total": float(d.get("total", 0.0)), "count": d.get("count", 0)}
         for d in facets.get("daily", []) if d.get("_id")
-    ], key=lambda x: x["key"])
+    }
 
     product_totals: dict = {}
     for p in facets.get("productsGross", []):
@@ -5323,22 +5303,83 @@ async def get_reporte_ventas(
             "total": float(p.get("total", 0.0)),
         }
 
-    # --- Paso 2: netear top productos contra devoluciones de esas mismas ventas ---
-    if sale_ids:
-        returns_products_pipeline = [
-            {"$match": {"sale_id": {"$in": sale_ids}, "empresa_id": user.empresa_id}},
-            {"$unwind": "$items"},
-            {"$group": {
-                "_id": "$items.producto_id",
-                "cantidad": {"$sum": "$items.cantidad"},
-                "total": {"$sum": {"$multiply": ["$items.cantidad", "$items.precio_unitario"]}},
-            }},
-        ]
-        async for r in db.sale_returns.aggregate(returns_products_pipeline):
-            pkey = r["_id"]
-            if pkey in product_totals:
-                product_totals[pkey]["cantidad"] -= float(r.get("cantidad", 0.0))
-                product_totals[pkey]["total"] -= float(r.get("total", 0.0))
+    # --- Paso 2: netear todo lo anterior contra las devoluciones del rango ---
+    # Se arranca desde `sale_returns` (chico) y se une hacia `sales` (el lado grande),
+    # reaplicando el mismo filtro del reporte sobre la venta ya unida — así no hace
+    # falta la lista de IDs de venta para acotar la búsqueda.
+    prefixed_query = _prefix_query_fields(query, "_sale")
+    returns_join = [
+        {"$lookup": {"from": "sales", "localField": "sale_id", "foreignField": "id", "as": "_sale"}},
+        {"$unwind": "$_sale"},
+        {"$match": prefixed_query},
+    ]
+
+    returns_correction_pipeline = [
+        {"$match": {"empresa_id": user.empresa_id}},
+        *returns_join,
+        {"$addFields": {"_sale.day_key": {"$dateToString": {"format": "%Y-%m-%d", "date": "$_sale.fecha", "timezone": "-03:00"}}}},
+        {"$group": {
+            "_id": "$sale_id",
+            "returnsTotal": {"$sum": "$total"},
+            "saleTotal": {"$first": "$_sale.total"},
+            "dayKey": {"$first": "$_sale.day_key"},
+            "metodoPago": {"$first": "$_sale.metodo_pago"},
+            "pagos": {"$first": "$_sale.pagos"},
+            "vendidoPedidosya": {"$first": "$_sale.vendido_pedidosya"},
+        }},
+    ]
+    async for corr in db.sale_returns.aggregate(returns_correction_pipeline):
+        gross = float(corr.get("saleTotal") or 0)
+        returns_total = float(corr.get("returnsTotal") or 0)
+        delta = max(0.0, gross - returns_total) - gross  # <= 0
+
+        total_revenue += delta
+        if corr.get("vendidoPedidosya"):
+            pedidosya_revenue += delta
+
+        day_key = corr.get("dayKey")
+        if day_key and day_key in daily:
+            daily[day_key]["total"] += delta
+
+        pagos = corr.get("pagos") or []
+        if len(pagos) > 1:
+            total_pagos = sum(p.get("monto", 0) for p in pagos)
+            for p in pagos:
+                key = p.get("metodo")
+                if key in payment_methods and total_pagos > 0:
+                    payment_methods[key]["total"] += (p.get("monto", 0) / total_pagos) * delta
+        else:
+            key = corr.get("metodoPago")
+            if key in payment_methods:
+                payment_methods[key]["total"] += delta
+
+    pedidosya_sales = overall.get("totalPedidosya", 0)
+    average_sale = (total_revenue / total_sales) if total_sales else 0.0
+
+    for bs in branch_stats.values():
+        bs["total"] = round(bs["total"], 2)
+    for pm in payment_methods.values():
+        pm["total"] = round(pm["total"], 2)
+    daily_list = sorted([
+        {"key": k, "fecha": f"{k[8:10]}/{k[5:7]}", "total": round(v["total"], 2), "count": v["count"]}
+        for k, v in daily.items()
+    ], key=lambda x: x["key"])
+
+    returns_products_pipeline = [
+        {"$match": {"empresa_id": user.empresa_id}},
+        *returns_join,
+        {"$unwind": "$items"},
+        {"$group": {
+            "_id": "$items.producto_id",
+            "cantidad": {"$sum": "$items.cantidad"},
+            "total": {"$sum": {"$multiply": ["$items.cantidad", "$items.precio_unitario"]}},
+        }},
+    ]
+    async for r in db.sale_returns.aggregate(returns_products_pipeline):
+        pkey = r["_id"]
+        if pkey in product_totals:
+            product_totals[pkey]["cantidad"] -= float(r.get("cantidad", 0.0))
+            product_totals[pkey]["total"] -= float(r.get("total", 0.0))
 
     branches_list = await db.branches.find({"empresa_id": user.empresa_id}, {"id": 1, "nombre": 1}).to_list(1000)
     branch_name_map = {b["id"]: b["nombre"] for b in branches_list}
@@ -5378,13 +5419,20 @@ async def get_reporte_ventas(
         items.append(item)
 
     # --- Notas de crédito de las ventas del rango filtrado (sección de la tabla) ---
+    # Mismo truco: se arranca desde credit_notes (chico, tiene "sale_id" igual que
+    # sale_returns) y se une hacia la venta dueña, en vez de pedirle a Mongo un $in
+    # con los IDs de hasta miles de ventas.
     credit_notes: list = []
-    if sale_ids:
-        async for cn in db.credit_notes.find({"sale_id": {"$in": sale_ids}, "empresa_id": user.empresa_id}):
-            try:
-                credit_notes.append(CreditNote(**cn).dict())
-            except Exception:
-                continue
+    credit_notes_pipeline = [
+        {"$match": {"empresa_id": user.empresa_id}},
+        *returns_join,
+    ]
+    async for cn in db.credit_notes.aggregate(credit_notes_pipeline):
+        cn.pop("_sale", None)
+        try:
+            credit_notes.append(CreditNote(**cn).dict())
+        except Exception:
+            continue
 
     del product_totals
     _trim_memory()
@@ -6086,6 +6134,127 @@ async def get_compras(
         "page": page,
         "per_page": per_page,
         "total_pages": max(1, -(-total // per_page))
+    }
+
+@api_router.get("/reportes/compras")
+async def get_reporte_compras(
+    fecha_desde: str = Query(...),
+    fecha_hasta: str = Query(...),
+    sucursal_id: Optional[str] = Query(None),
+    proveedor_id: Optional[str] = Query(None),
+    search: Optional[str] = Query(None),
+    page: int = Query(1, ge=1),
+    per_page: int = Query(20, ge=1, le=5000),  # el tope alto es para el export (todo el rango, no paginado)
+    user: User = Depends(require_role([UserRole.ADMIN, UserRole.SUPERVISOR])),
+):
+    """Reemplaza al patrón de PurchasesReport (`GET /compras?per_page=5000` sin
+    filtro de fecha y con todo el filtrado/agregado hecho en el navegador sobre
+    el historial completo). Stats/gráfico/top proveedores se calculan acá con
+    aggregate() de Mongo sobre el rango pedido; la tabla solo trae la página."""
+    AR_TZ = timezone(timedelta(hours=-3))
+    desde_local = datetime.strptime(fecha_desde, "%Y-%m-%d").replace(hour=0, minute=0, second=0, tzinfo=AR_TZ)
+    hasta_local = datetime.strptime(fecha_hasta, "%Y-%m-%d").replace(hour=23, minute=59, second=59, tzinfo=AR_TZ)
+    _validar_rango_fechas(desde_local, hasta_local, max_dias=366)
+    desde_utc = desde_local.astimezone(timezone.utc)
+    hasta_utc = hasta_local.astimezone(timezone.utc)
+
+    query: dict = {
+        "empresa_id": user.empresa_id,
+        "fecha": {"$gte": desde_utc, "$lte": hasta_utc},
+    }
+    if sucursal_id and sucursal_id != "all":
+        query["sucursal_id"] = sucursal_id
+    if proveedor_id and proveedor_id != "all":
+        query["proveedor_id"] = proveedor_id
+    if search and search.strip():
+        term = re.escape(search.strip())
+        query["$or"] = [
+            {"numero_factura": {"$regex": term, "$options": "i"}},
+            {"proveedor_nombre": {"$regex": term, "$options": "i"}},
+            {"items.descripcion": {"$regex": term, "$options": "i"}},
+        ]
+
+    stats_pipeline = [
+        {"$match": query},
+        {"$addFields": {"day_key": {"$dateToString": {"format": "%Y-%m-%d", "date": "$fecha", "timezone": "-03:00"}}}},
+        {"$facet": {
+            "overall": [{"$group": {
+                "_id": None, "totalCompras": {"$sum": 1}, "totalGastado": {"$sum": "$total"},
+            }}],
+            "byProveedor": [{"$group": {
+                "_id": {"$ifNull": ["$proveedor_id", "sin_proveedor"]},
+                "nombre": {"$first": {"$ifNull": ["$proveedor_nombre", "Sin proveedor"]}},
+                "count": {"$sum": 1}, "total": {"$sum": "$total"},
+            }}],
+            "byBranch": [{"$group": {
+                "_id": {"$ifNull": ["$sucursal_id", "sin_sucursal"]},
+                "count": {"$sum": 1}, "total": {"$sum": "$total"},
+            }}],
+            "daily": [{"$group": {
+                "_id": "$day_key", "total": {"$sum": "$total"}, "count": {"$sum": 1},
+            }}],
+        }},
+    ]
+    agg_result = await db.compras.aggregate(stats_pipeline, allowDiskUse=True).to_list(1)
+    facets = agg_result[0] if agg_result else {}
+
+    overall = (facets.get("overall") or [{}])[0]
+    total_compras = overall.get("totalCompras", 0)
+    total_gastado = float(overall.get("totalGastado", 0.0))
+    promedio = (total_gastado / total_compras) if total_compras else 0.0
+
+    by_proveedor = {}
+    for p in facets.get("byProveedor", []):
+        by_proveedor[p["_id"]] = {
+            "count": p.get("count", 0),
+            "total": round(float(p.get("total", 0.0)), 2),
+            "nombre": p.get("nombre") or "Sin proveedor",
+        }
+
+    branches_list = await db.branches.find({"empresa_id": user.empresa_id}, {"id": 1, "nombre": 1}).to_list(1000)
+    branch_name_map = {b["id"]: b["nombre"] for b in branches_list}
+    by_branch = {}
+    for b in facets.get("byBranch", []):
+        bkey = b["_id"]
+        by_branch[bkey] = {
+            "count": b.get("count", 0),
+            "total": round(float(b.get("total", 0.0)), 2),
+            "nombre": branch_name_map.get(bkey, "Sin sucursal" if bkey == "sin_sucursal" else bkey),
+        }
+
+    daily_list = sorted([
+        {"key": d["_id"], "fecha": f"{d['_id'][8:10]}/{d['_id'][5:7]}", "total": round(float(d.get("total", 0.0)), 2), "count": d.get("count", 0)}
+        for d in facets.get("daily", []) if d.get("_id")
+    ], key=lambda x: x["key"])
+
+    top_proveedores = sorted(
+        [{"nombre": p["nombre"], "total": p["total"]} for p in by_proveedor.values()],
+        key=lambda x: x["total"], reverse=True
+    )[:6]
+
+    raw_page = await db.compras.find(query).sort("fecha", -1).skip((page - 1) * per_page).limit(per_page).to_list(per_page)
+    items = []
+    for c in raw_page:
+        try:
+            items.append(Compra(**c).dict())
+        except Exception as e:
+            logger.warning(f"Skipping invalid compra {c.get('id')} in reporte de compras: {e}")
+            continue
+
+    return {
+        "items": items,
+        "total": total_compras,
+        "page": page,
+        "per_page": per_page,
+        "stats": {
+            "totalCompras": total_compras,
+            "totalGastado": round(total_gastado, 2),
+            "promedio": round(promedio, 2),
+            "byProveedor": by_proveedor,
+            "byBranch": by_branch,
+        },
+        "daily": daily_list,
+        "topProveedores": top_proveedores,
     }
 
 @api_router.get("/compras/{compra_id}", response_model=Compra)

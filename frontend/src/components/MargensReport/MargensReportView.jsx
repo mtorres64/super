@@ -42,6 +42,7 @@ const MargensReportView = ({
   data,
   branches,
   loading,
+  initialLoad,
   dateFilter,
   setDateFilter,
   branchFilter,
@@ -191,7 +192,7 @@ const MargensReportView = ({
         )}
       </div>
 
-      {loading ? (
+      {initialLoad ? (
         <div className="flex items-center justify-center h-40">
           <div className="spinner w-8 h-8" />
         </div>
@@ -205,7 +206,12 @@ const MargensReportView = ({
               { label: 'Margen bruto', value: `$${formatMoney(data.resumen.margen_total)}`, sub: 'ventas − costo', color: 'text-green-700' },
               { label: 'Markup %', value: `${data.resumen.margen_pct?.toFixed(1) ?? '—'}%`, sub: 'ganancia / costo', color: data.resumen.margen_pct >= 30 ? 'text-green-700' : data.resumen.margen_pct >= 15 ? 'text-yellow-600' : 'text-red-600' },
             ].map(({ label, value, sub, color }) => (
-              <div key={label} className="rounded-2xl shadow p-4" style={{ background: 'color-mix(in srgb, var(--primary) 3%, white)' }}>
+              <div key={label} className="rounded-2xl shadow p-4 relative" style={{ background: 'color-mix(in srgb, var(--primary) 3%, white)' }}>
+                {loading && (
+                  <div className="absolute inset-0 bg-white/60 flex items-center justify-center z-10 rounded-2xl">
+                    <div className="spinner w-6 h-6"></div>
+                  </div>
+                )}
                 <p className="text-xs text-gray-500 mb-1">{label}</p>
                 <p className={`text-xl font-bold ${color}`}>{value}</p>
                 <p className="text-xs text-gray-400 mt-0.5">{sub}</p>
@@ -216,7 +222,12 @@ const MargensReportView = ({
           <div className="flex flex-col gap-4">
 
             {/* Por fecha */}
-            <div className="bg-white rounded-2xl shadow overflow-hidden">
+            <div className="bg-white rounded-2xl shadow overflow-hidden relative">
+              {loading && (
+                <div className="absolute inset-0 bg-white/60 flex items-center justify-center z-10 rounded-2xl">
+                  <div className="spinner w-6 h-6"></div>
+                </div>
+              )}
               <SectionHeader
                 icon={Calendar}
                 title="Margen por fecha"
@@ -280,7 +291,12 @@ const MargensReportView = ({
             </div>
 
             {/* Por día de semana */}
-            <div className="bg-white rounded-2xl shadow overflow-hidden">
+            <div className="bg-white rounded-2xl shadow overflow-hidden relative">
+              {loading && (
+                <div className="absolute inset-0 bg-white/60 flex items-center justify-center z-10 rounded-2xl">
+                  <div className="spinner w-6 h-6"></div>
+                </div>
+              )}
               <SectionHeader
                 icon={CalendarDays}
                 title="Margen por día de la semana"
@@ -343,7 +359,12 @@ const MargensReportView = ({
             </div>
 
             {/* Por sucursal */}
-            <div className="bg-white rounded-2xl shadow overflow-hidden">
+            <div className="bg-white rounded-2xl shadow overflow-hidden relative">
+              {loading && (
+                <div className="absolute inset-0 bg-white/60 flex items-center justify-center z-10 rounded-2xl">
+                  <div className="spinner w-6 h-6"></div>
+                </div>
+              )}
               <SectionHeader
                 icon={Building2}
                 title="Margen por sucursal"
@@ -406,7 +427,12 @@ const MargensReportView = ({
             </div>
 
             {/* Por venta */}
-            <div className="bg-white rounded-2xl shadow overflow-hidden">
+            <div className="bg-white rounded-2xl shadow overflow-hidden relative">
+              {loading && (
+                <div className="absolute inset-0 bg-white/60 flex items-center justify-center z-10 rounded-2xl">
+                  <div className="spinner w-6 h-6"></div>
+                </div>
+              )}
               <SectionHeader
                 icon={ShoppingCart}
                 title="Margen por venta"

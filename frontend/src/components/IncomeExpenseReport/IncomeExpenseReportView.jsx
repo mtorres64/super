@@ -41,8 +41,13 @@ const CustomTooltip = ({ active, payload, label, formatMoney }) => {
   );
 };
 
-const StatCard = ({ icon: Icon, label, value, color }) => (
-  <div className="rounded-2xl shadow p-4 flex items-center gap-4" style={{ background: 'color-mix(in srgb, var(--primary) 3%, white)' }}>
+const StatCard = ({ icon: Icon, label, value, color, refreshing }) => (
+  <div className="rounded-2xl shadow p-4 flex items-center gap-4 relative" style={{ background: 'color-mix(in srgb, var(--primary) 3%, white)' }}>
+    {refreshing && (
+      <div className="absolute inset-0 bg-white/60 flex items-center justify-center z-10 rounded-2xl">
+        <div className="spinner w-6 h-6"></div>
+      </div>
+    )}
     <div className={`w-10 h-10 rounded-lg flex items-center justify-center flex-shrink-0 ${color}`}>
       <Icon className="w-5 h-5" />
     </div>
@@ -59,7 +64,7 @@ const IncomeExpenseReportView = ({
   customDateTo, setCustomDateTo,
   branchFilter, setBranchFilter,
   branches,
-  data, loading,
+  data, loading, refreshing,
   formatMoney,
   onResetFilters,
 }) => {
@@ -215,23 +220,31 @@ const IncomeExpenseReportView = ({
               label="Total ingresos"
               value={`$${formatMoney(data.total_ingresos)}`}
               color="bg-sky-50 text-sky-500"
+              refreshing={refreshing}
             />
             <StatCard
               icon={TrendingDown}
               label="Total egresos"
               value={`$${formatMoney(data.total_egresos)}`}
               color="bg-indigo-50 text-indigo-600"
+              refreshing={refreshing}
             />
             <StatCard
               icon={Wallet}
               label="Balance total"
               value={`$${formatMoney(data.balance_total)}`}
               color={data.balance_total >= 0 ? 'bg-green-50 text-green-600' : 'bg-red-50 text-red-500'}
+              refreshing={refreshing}
             />
           </div>
 
           {/* Gráfico */}
-          <div className="bg-white rounded-2xl shadow p-6 mb-6">
+          <div className="bg-white rounded-2xl shadow p-6 mb-6 relative">
+            {refreshing && (
+              <div className="absolute inset-0 bg-white/60 flex items-center justify-center z-10 rounded-2xl">
+                <div className="spinner w-6 h-6"></div>
+              </div>
+            )}
             <h3 className="text-base font-semibold text-gray-700 mb-4">
               Comparativa de ingresos y egresos
             </h3>
@@ -259,7 +272,12 @@ const IncomeExpenseReportView = ({
 
           {/* Tabla mensual */}
           {data.meses.length > 0 && (
-            <div className="bg-white rounded-2xl shadow overflow-hidden">
+            <div className="bg-white rounded-2xl shadow overflow-hidden relative">
+              {refreshing && (
+                <div className="absolute inset-0 bg-white/60 flex items-center justify-center z-10 rounded-2xl">
+                  <div className="spinner w-6 h-6"></div>
+                </div>
+              )}
               <div className="px-4 py-3 border-b border-gray-200">
                 <h3 className="text-base font-semibold text-gray-700">Detalle mensual</h3>
               </div>

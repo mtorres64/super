@@ -109,6 +109,7 @@ const DashboardView = ({
   ubicacionEnabled,
   noLeidas,
   ventasDiarias,
+  chartLoading,
   diasGrafico,
   setDiasGrafico,
   branches,
@@ -305,7 +306,12 @@ const DashboardView = ({
 
       {/* Gráfico ventas diarias - Solo admin y supervisor */}
       {['admin', 'supervisor'].includes(user?.rol) && (
-        <div className="flex-1 bg-white rounded-2xl shadow p-6 flex flex-col" style={{ minHeight: 280 }}>
+        <div className="flex-1 bg-white rounded-2xl shadow p-6 flex flex-col relative" style={{ minHeight: 280 }}>
+          {chartLoading && (
+            <div className="absolute inset-0 bg-white/60 flex items-center justify-center z-10 rounded-2xl">
+              <div className="spinner w-6 h-6"></div>
+            </div>
+          )}
           <div className="flex items-center justify-between mb-4 flex-wrap gap-3">
             <h2 className="text-xl font-semibold text-gray-900">Ventas por día</h2>
             <div className="flex items-center gap-3 flex-wrap">

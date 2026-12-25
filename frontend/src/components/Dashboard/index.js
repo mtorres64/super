@@ -10,6 +10,7 @@ const Dashboard = () => {
   const [loading, setLoading] = useState(true);
   const [noLeidas, setNoLeidas] = useState(0);
   const [ventasDiarias, setVentasDiarias] = useState([]);
+  const [chartLoading, setChartLoading] = useState(false);
   const [diasGrafico, setDiasGrafico] = useState(30);
   const [branches, setBranches] = useState([]);
   const [branchFiltro, setBranchFiltro] = useState(null); // null = se inicializa con la del usuario
@@ -50,9 +51,11 @@ const Dashboard = () => {
     if (['admin', 'supervisor'].includes(user?.rol) && branchFiltro !== null) {
       const params = new URLSearchParams({ dias: diasGrafico });
       if (branchFiltro !== 'todas') params.append('branch_id', branchFiltro);
+      setChartLoading(true);
       axios.get(`${API}/dashboard/ventas-diarias?${params}`)
         .then(res => setVentasDiarias(res.data))
-        .catch(() => {});
+        .catch(() => {})
+        .finally(() => setChartLoading(false));
     }
   }, [user, diasGrafico, branchFiltro]);
 
@@ -192,6 +195,7 @@ const Dashboard = () => {
       ubicacionEnabled={ubicacionEnabled}
       noLeidas={noLeidas}
       ventasDiarias={ventasDiarias}
+      chartLoading={chartLoading}
       diasGrafico={diasGrafico}
       setDiasGrafico={setDiasGrafico}
       branches={branches}

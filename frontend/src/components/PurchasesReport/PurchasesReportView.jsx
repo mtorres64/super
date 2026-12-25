@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import SortIcon from '../ui/SortIcon';
 import DropdownSelect from '../ui/DropdownSelect';
+import Pagination from '../Pagination';
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip,
   ResponsiveContainer
@@ -30,7 +31,9 @@ const DATE_FILTER_OPTIONS = [
 ];
 
 const PurchasesReportView = ({
-  filteredCompras,
+  loading,
+  refreshing,
+  pagedCompras,
   stats,
   dailyData,
   topProveedores,
@@ -47,6 +50,11 @@ const PurchasesReportView = ({
   customDateTo,
   setCustomDateTo,
   onResetFilters,
+  page,
+  totalPages,
+  totalCount,
+  itemsPerPage,
+  onSetPage,
   generatingPdf,
   handleExportPDF,
   exportToXLSX,
@@ -60,7 +68,17 @@ const PurchasesReportView = ({
 }) => {
   const [showMobileMenu, setShowMobileMenu] = useState(false);
   const [showMobileFilters, setShowMobileFilters] = useState(false);
-  const hasActiveFilters = branchFilter !== 'all' || proveedorFilter !== 'all' || dateFilter !== 'all' || customDateFrom || customDateTo;
+  const hasActiveFilters = branchFilter !== 'all' || proveedorFilter !== 'all' || dateFilter !== 'month' || customDateFrom || customDateTo;
+
+  if (loading) {
+    return (
+      <div className="p-6">
+        <div className="flex items-center justify-center h-64">
+          <div className="spinner w-8 h-8"></div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="p-6" onClick={() => setShowMobileMenu(false)}>
@@ -83,7 +101,7 @@ const PurchasesReportView = ({
                 <button
                   onClick={() => { handleExportPDF(); setShowMobileMenu(false); }}
                   className="flex items-center gap-2 w-full px-4 py-2.5 text-sm hover:bg-gray-50 text-gray-700 disabled:opacity-50 disabled:cursor-not-allowed"
-                  disabled={filteredCompras.length === 0 || generatingPdf}
+                  disabled={totalCount === 0 || generatingPdf}
                 >
                   <Printer className="w-4 h-4" />
                   {generatingPdf ? 'Generando PDF...' : 'Descargar PDF'}
@@ -91,7 +109,7 @@ const PurchasesReportView = ({
                 <button
                   onClick={() => { exportToXLSX(); setShowMobileMenu(false); }}
                   className="flex items-center gap-2 w-full px-4 py-2.5 text-sm hover:bg-gray-50 text-gray-700 disabled:opacity-50 disabled:cursor-not-allowed"
-                  disabled={filteredCompras.length === 0}
+                  disabled={totalCount === 0}
                 >
                   <Download className="w-4 h-4" />
                   Exportar Excel
@@ -111,7 +129,7 @@ const PurchasesReportView = ({
             <button
               onClick={handleExportPDF}
               className="btn btn-secondary flex items-center gap-2"
-              disabled={filteredCompras.length === 0 || generatingPdf}
+              disabled={totalCount === 0 || generatingPdf}
             >
               <Printer className="w-4 h-4" />
               {generatingPdf ? 'Generando PDF...' : 'Descargar PDF'}
@@ -119,7 +137,7 @@ const PurchasesReportView = ({
             <button
               onClick={exportToXLSX}
               className="btn btn-secondary"
-              disabled={filteredCompras.length === 0}
+              disabled={totalCount === 0}
             >
               <Download className="w-4 h-4" />
               Exportar Excel
@@ -255,7 +273,12 @@ const PurchasesReportView = ({
 
       {/* Tarjetas de estadísticas */}
       <div className="dashboard-grid mb-6">
-        <div className="stat-card">
+        <div className="stat-card relative">
+          {refreshing && (
+            <div className="absolute inset-0 bg-white/60 flex items-center justify-center z-10 rounded-[inherit]">
+              <div className="spinner w-6 h-6"></div>
+            </div>
+          )}
           <div className="stat-header">
             <div className="stat-title">Total Compras</div>
             <div className="stat-icon"><ShoppingBag className="w-6 h-6" /></div>
@@ -264,7 +287,12 @@ const PurchasesReportView = ({
           <p className="text-sm text-gray-500 mt-2">Facturas registradas</p>
         </div>
 
-        <div className="stat-card">
+        <div className="stat-card relative">
+          {refreshing && (
+            <div className="absolute inset-0 bg-white/60 flex items-center justify-center z-10 rounded-[inherit]">
+              <div className="spinner w-6 h-6"></div>
+            </div>
+          )}
           <div className="stat-header">
             <div className="stat-title">Total Gastado</div>
             <div className="stat-icon"><DollarSign className="w-6 h-6" /></div>
@@ -273,7 +301,12 @@ const PurchasesReportView = ({
           <p className="text-sm text-gray-500 mt-2">Inversión en compras</p>
         </div>
 
-        <div className="stat-card">
+        <div className="stat-card relative">
+          {refreshing && (
+            <div className="absolute inset-0 bg-white/60 flex items-center justify-center z-10 rounded-[inherit]">
+              <div className="spinner w-6 h-6"></div>
+            </div>
+          )}
           <div className="stat-header">
             <div className="stat-title">Compra Promedio</div>
             <div className="stat-icon"><TrendingDown className="w-6 h-6" /></div>
@@ -284,7 +317,7 @@ const PurchasesReportView = ({
       </div>
 
       {/* Gráficos */}
-      {filteredCompras.length > 0 && (
+      {totalCount > 0 && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
           {/* Compras por día */}
           <div className="bg-white rounded-2xl shadow p-6">
@@ -374,11 +407,11 @@ const PurchasesReportView = ({
       <div className="table-container">
         <div className="flex justify-between items-center p-4 border-b border-gray-200">
           <h3 className="text-lg font-semibold text-gray-900">
-            Historial de Compras ({filteredCompras.length})
+            Historial de Compras ({totalCount})
           </h3>
         </div>
 
-        {filteredCompras.length === 0 ? (
+        {pagedCompras.length === 0 ? (
           <div className="text-center py-12">
             <ShoppingBag className="w-12 h-12 text-gray-300 mx-auto mb-4" />
             <p className="text-gray-500">No hay compras en el periodo seleccionado</p>
@@ -397,7 +430,7 @@ const PurchasesReportView = ({
               </tr>
             </thead>
             <tbody>
-              {filteredCompras.slice(0, 50).map(compra => (
+              {pagedCompras.map(compra => (
                 <tr key={compra.id}>
                   <td data-mobile="title">
                     <span className="font-medium text-blue-600">{compra.numero_factura}</span>
@@ -427,6 +460,14 @@ const PurchasesReportView = ({
             </tbody>
           </table>
         )}
+        <Pagination
+          currentPage={page}
+          totalPages={totalPages}
+          totalItems={totalCount}
+          itemsPerPage={itemsPerPage}
+          onPageChange={onSetPage}
+          itemName="compras"
+        />
       </div>
     </div>
   );

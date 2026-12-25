@@ -19,6 +19,7 @@ const IncomeExpenseReport = () => {
   };
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [initialLoad, setInitialLoad] = useState(true);
 
   useEffect(() => {
     fetchBranches();
@@ -67,6 +68,7 @@ const IncomeExpenseReport = () => {
       toast.error('Error al cargar el reporte de ingresos y egresos');
     } finally {
       setLoading(false);
+      setInitialLoad(false);
     }
   };
 
@@ -87,7 +89,8 @@ const IncomeExpenseReport = () => {
       setBranchFilter={setBranchFilter}
       branches={branches}
       data={data}
-      loading={loading}
+      loading={initialLoad}
+      refreshing={loading}
       formatMoney={formatMoney}
       onResetFilters={resetFilters}
     />

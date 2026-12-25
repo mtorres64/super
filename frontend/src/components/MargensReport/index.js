@@ -10,6 +10,7 @@ const MargensReport = () => {
   const [data, setData] = useState(null);
   const [branches, setBranches] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [initialLoad, setInitialLoad] = useState(true);
   const [dateFilter, setDateFilter] = useState('month');
   const [branchFilter, setBranchFilter] = useState('all');
   const [customDateFrom, setCustomDateFrom] = useState('');
@@ -76,6 +77,7 @@ const MargensReport = () => {
       toast.error('Error al cargar el reporte de márgenes');
     } finally {
       setLoading(false);
+      setInitialLoad(false);
     }
   };
 
@@ -101,6 +103,7 @@ const MargensReport = () => {
       data={data}
       branches={branches}
       loading={loading}
+      initialLoad={initialLoad}
       dateFilter={dateFilter}
       setDateFilter={setDateFilter}
       branchFilter={branchFilter}

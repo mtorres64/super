@@ -8,15 +8,32 @@ import jsPDF from 'jspdf';
 import * as XLSX from 'xlsx';
 import PurchasesReportView from './PurchasesReportView';
 
+const EMPTY_STATS = { totalCompras: 0, totalGastado: 0, promedio: 0, byProveedor: {}, byBranch: {} };
+
+// Tope de filas para exportar PDF/Excel: el reporte en sí pagina en el backend
+// (ver fetchCompras), pero exportar tiene que traer TODAS las compras del período
+// elegido, no solo la página visible.
+const EXPORT_LIMIT = 5000;
+
 const PurchasesReport = () => {
-  const [compras, setCompras] = useState([]);
+  // `items`: solo la página actual (detalle completo, para la tabla).
+  // `total`/`stats`/`dailyData`/`topProveedores`: calculados en el backend sobre
+  // TODO el rango filtrado, no solo la página — ver /reportes/compras.
+  const [items, setItems] = useState([]);
+  const [total, setTotal] = useState(0);
+  const [stats, setStats] = useState(EMPTY_STATS);
+  const [dailyData, setDailyData] = useState([]);
+  const [topProveedores, setTopProveedores] = useState([]);
   const [branches, setBranches] = useState([]);
   const [proveedores, setProveedores] = useState([]);
+  const [config, setConfig] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [initialLoad, setInitialLoad] = useState(true);
   const [generatingPdf, setGeneratingPdf] = useState(false);
   const [dateFilter, setDateFilter] = useState('month');
   const [branchFilter, setBranchFilter] = useState('all');
   const [proveedorFilter, setProveedorFilter] = useState('all');
+  const [page, setPage] = useState(1);
   const [customDateFrom, setCustomDateFrom] = useState('');
   const [customDateTo, setCustomDateTo] = useState('');
 
@@ -26,29 +43,124 @@ const PurchasesReport = () => {
     setProveedorFilter('all');
     setCustomDateFrom('');
     setCustomDateTo('');
+    setPage(1);
   };
 
   useEffect(() => {
-    fetchData();
+    fetchBranches();
+    fetchProveedores();
+    fetchConfiguration();
   }, []);
 
-  const fetchData = async () => {
-    try {
-      const [comprasRes, branchesRes, proveedoresRes] = await Promise.all([
-        axios.get(`${API}/compras`, { params: { per_page: 5000 } }),
-        axios.get(`${API}/branches`),
-        axios.get(`${API}/proveedores`)
-      ]);
-      setCompras(comprasRes.data.items);
-      setBranches(branchesRes.data);
-      setProveedores(proveedoresRes.data);
-      if (branchesRes.data.length === 1) {
-        setBranchFilter(branchesRes.data[0].id);
+  const itemsPerPage = config?.items_per_page || 20;
+
+  useEffect(() => {
+    fetchCompras();
+  }, [dateFilter, customDateFrom, customDateTo, branchFilter, proveedorFilter, page, itemsPerPage]);
+
+  // Igual que en SalesReports: traducimos el filtro de fecha de la UI a un rango
+  // concreto para pedirle al backend solo esas compras, en vez de traer el
+  // historial completo. "Todas" significa "último año" (mismo tope que exige el
+  // backend en /reportes/compras, _validar_rango_fechas, max_dias=366).
+  const getDateRangeParams = () => {
+    const today = new Date();
+    const pad = (n) => String(n).padStart(2, '0');
+    const fmt = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+
+    switch (dateFilter) {
+      case 'today':
+        return { desde: fmt(today), hasta: fmt(today) };
+      case 'week': {
+        const weekAgo = new Date(today);
+        weekAgo.setDate(weekAgo.getDate() - 7);
+        return { desde: fmt(weekAgo), hasta: fmt(today) };
       }
+      case 'month': {
+        const monthAgo = new Date(today);
+        monthAgo.setMonth(monthAgo.getMonth() - 1);
+        return { desde: fmt(monthAgo), hasta: fmt(today) };
+      }
+      case 'all': {
+        const yearAgo = new Date(today);
+        yearAgo.setDate(yearAgo.getDate() - 365);
+        return { desde: fmt(yearAgo), hasta: fmt(today) };
+      }
+      case 'custom':
+        if (!customDateFrom || !customDateTo) return null;
+        return { desde: customDateFrom, hasta: customDateTo };
+      default:
+        return null;
+    }
+  };
+
+  const buildParams = (extra = {}) => {
+    const range = getDateRangeParams();
+    if (!range) return null;
+    const params = { fecha_desde: range.desde, fecha_hasta: range.hasta, ...extra };
+    if (branchFilter !== 'all') params.sucursal_id = branchFilter;
+    if (proveedorFilter !== 'all') params.proveedor_id = proveedorFilter;
+    return params;
+  };
+
+  const fetchCompras = async () => {
+    const params = buildParams({ page, per_page: itemsPerPage });
+    if (!params) return; // "custom" esperando a que elijan ambas fechas
+    setLoading(true);
+    try {
+      const res = await axios.get(`${API}/reportes/compras`, { params });
+      setItems(res.data.items);
+      setTotal(res.data.total);
+      setStats(res.data.stats);
+      setDailyData(res.data.daily);
+      setTopProveedores(res.data.topProveedores);
     } catch (error) {
-      toast.error('Error al cargar los datos');
+      toast.error(error.response?.data?.detail || 'Error al cargar las compras');
     } finally {
       setLoading(false);
+      setInitialLoad(false);
+    }
+  };
+
+  // Trae TODAS las compras que matchean el filtro actual (no solo la página
+  // visible) para exportar PDF/Excel. Usa el mismo endpoint pero sin paginar,
+  // acotado a EXPORT_LIMIT filas.
+  const fetchAllForExport = async () => {
+    const params = buildParams({ page: 1, per_page: EXPORT_LIMIT });
+    if (!params) return null;
+    const res = await axios.get(`${API}/reportes/compras`, { params });
+    if (res.data.total > EXPORT_LIMIT) {
+      toast.info(`El período tiene ${res.data.total} compras; se exportaron las primeras ${EXPORT_LIMIT}. Achicá el rango para exportar todo.`);
+    }
+    return res.data.items;
+  };
+
+  const fetchBranches = async () => {
+    try {
+      const response = await axios.get(`${API}/branches`);
+      setBranches(response.data);
+      if (response.data.length === 1) {
+        setBranchFilter(response.data[0].id);
+      }
+    } catch (error) {
+      console.error('Error al cargar sucursales');
+    }
+  };
+
+  const fetchProveedores = async () => {
+    try {
+      const response = await axios.get(`${API}/proveedores`);
+      setProveedores(response.data);
+    } catch (error) {
+      console.error('Error al cargar proveedores');
+    }
+  };
+
+  const fetchConfiguration = async () => {
+    try {
+      const response = await axios.get(`${API}/config`);
+      setConfig(response.data);
+    } catch (error) {
+      console.error('Error loading configuration');
     }
   };
 
@@ -62,88 +174,6 @@ const PurchasesReport = () => {
     if (!proveedorId) return 'Sin proveedor';
     const prov = proveedores.find(p => p.id === proveedorId);
     return prov ? prov.nombre : proveedorId;
-  };
-
-  const getFilteredCompras = () => {
-    const now = new Date();
-    let filtered = [...compras];
-
-    if (branchFilter !== 'all') {
-      filtered = filtered.filter(c => c.sucursal_id === branchFilter);
-    }
-
-    if (proveedorFilter !== 'all') {
-      filtered = filtered.filter(c => c.proveedor_id === proveedorFilter);
-    }
-
-    // Usar UTC midnight para comparar con fecha (guardada como medianoche UTC)
-    const utcMidnight = (y, m, d) => new Date(Date.UTC(y, m, d));
-
-    switch (dateFilter) {
-      case 'today': {
-        const today = utcMidnight(now.getFullYear(), now.getMonth(), now.getDate());
-        filtered = filtered.filter(c => new Date(c.fecha) >= today);
-        break;
-      }
-      case 'week': {
-        const weekAgo = utcMidnight(now.getFullYear(), now.getMonth(), now.getDate() - 7);
-        filtered = filtered.filter(c => new Date(c.fecha) >= weekAgo);
-        break;
-      }
-      case 'month': {
-        const monthAgo = utcMidnight(now.getFullYear(), now.getMonth() - 1, now.getDate());
-        filtered = filtered.filter(c => new Date(c.fecha) >= monthAgo);
-        break;
-      }
-      case 'custom':
-        if (customDateFrom && customDateTo) {
-          const [fy, fm, fd] = customDateFrom.split('-').map(Number);
-          const [ty, tm, td] = customDateTo.split('-').map(Number);
-          const fromDate = utcMidnight(fy, fm - 1, fd);
-          const toDate = new Date(Date.UTC(ty, tm - 1, td, 23, 59, 59, 999));
-          filtered = filtered.filter(c => {
-            const d = new Date(c.fecha);
-            return d >= fromDate && d <= toDate;
-          });
-        }
-        break;
-      default:
-        break;
-    }
-
-    return filtered.sort((a, b) => new Date(b.fecha) - new Date(a.fecha));
-  };
-
-  const calculateStats = (data) => {
-    const totalCompras = data.length;
-    const totalGastado = data.reduce((sum, c) => sum + c.total, 0);
-    const promedio = totalCompras > 0 ? totalGastado / totalCompras : 0;
-
-    const byProveedor = {};
-    data.forEach(c => {
-      const key = c.proveedor_id || 'sin_proveedor';
-      if (byProveedor[key]) {
-        byProveedor[key].count++;
-        byProveedor[key].total += c.total;
-      } else {
-        byProveedor[key] = { count: 1, total: c.total, nombre: getProveedorName(key === 'sin_proveedor' ? null : key) };
-      }
-    });
-
-    const byBranch = {};
-    if (branchFilter === 'all') {
-      data.forEach(c => {
-        const key = c.sucursal_id || 'sin_sucursal';
-        if (byBranch[key]) {
-          byBranch[key].count++;
-          byBranch[key].total += c.total;
-        } else {
-          byBranch[key] = { count: 1, total: c.total, nombre: getBranchName(key === 'sin_sucursal' ? null : key) };
-        }
-      });
-    }
-
-    return { totalCompras, totalGastado, promedio, byProveedor, byBranch };
   };
 
   const AR_TZ = 'America/Argentina/Buenos_Aires';
@@ -160,12 +190,13 @@ const PurchasesReport = () => {
     return parseApiDate(iso).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', timeZone: AR_TZ });
   };
 
-  const handleExportPDF = () => {
-    const filtered = getFilteredCompras();
-    if (filtered.length === 0) return;
+  const handleExportPDF = async () => {
+    if (total === 0) return;
     setGeneratingPdf(true);
     try {
-      const stats = calculateStats(filtered);
+      const allCompras = await fetchAllForExport();
+      if (!allCompras) return;
+
       const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
       const W = 210;
       const margin = 20;
@@ -200,7 +231,7 @@ const PurchasesReport = () => {
       pdf.text('REPORTE DE COMPRAS', W / 2, 13, { align: 'center' });
       pdf.setFontSize(9);
       pdf.setFont('helvetica', 'normal');
-      const periodoLabel = { today: 'Hoy', week: 'Última semana', month: 'Último mes', all: 'Todas', custom: 'Rango personalizado' }[dateFilter] || dateFilter;
+      const periodoLabel = { today: 'Hoy', week: 'Última semana', month: 'Último mes', all: 'Último año', custom: 'Rango personalizado' }[dateFilter] || dateFilter;
       const sucursalLabel = branchFilter === 'all' ? 'Todas las sucursales' : getBranchName(branchFilter);
       pdf.text(`Período: ${periodoLabel}   |   Sucursal: ${sucursalLabel}   |   Generado: ${new Date().toLocaleDateString('es-ES')}`, W / 2, 22, { align: 'center' });
       pdf.setTextColor(0, 0, 0);
@@ -247,7 +278,7 @@ const PurchasesReport = () => {
       y += 7;
 
       pdf.setFont('helvetica', 'normal');
-      filtered.forEach((compra, i) => {
+      allCompras.forEach((compra, i) => {
         if (y > 270) { pdf.addPage(); y = 20; }
         if (i % 2 === 0) {
           pdf.setFillColor(248, 248, 248);
@@ -284,81 +315,43 @@ const PurchasesReport = () => {
     }
   };
 
-  const exportToXLSX = () => {
-    const filtered = getFilteredCompras();
-    if (filtered.length === 0) return;
-    const rows = filtered.map(c => ({
-      Factura: c.numero_factura,
-      Fecha: formatDate(c.fecha),
-      Sucursal: getBranchName(c.sucursal_id),
-      Proveedor: getProveedorName(c.proveedor_id),
-      Items: c.items.length,
-      Subtotal: c.subtotal,
-      Impuestos: c.impuestos,
-      Total: c.total,
-    }));
-    const ws = XLSX.utils.json_to_sheet(rows);
-    ws['!cols'] = [
-      { wch: 16 }, { wch: 18 }, { wch: 22 }, { wch: 24 },
-      { wch: 8 }, { wch: 12 }, { wch: 12 }, { wch: 12 },
-    ];
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'Compras');
-    XLSX.writeFile(wb, `compras_${dateFilter}_${new Date().toISOString().split('T')[0]}.xlsx`);
-    toast.success('Reporte exportado exitosamente');
+  const exportToXLSX = async () => {
+    if (total === 0) return;
+    try {
+      const allCompras = await fetchAllForExport();
+      if (!allCompras) return;
+      const rows = allCompras.map(c => ({
+        Factura: c.numero_factura,
+        Fecha: formatDate(c.fecha),
+        Sucursal: getBranchName(c.sucursal_id),
+        Proveedor: getProveedorName(c.proveedor_id),
+        Items: c.items.length,
+        Subtotal: c.subtotal,
+        Impuestos: c.impuestos,
+        Total: c.total,
+      }));
+      const ws = XLSX.utils.json_to_sheet(rows);
+      ws['!cols'] = [
+        { wch: 16 }, { wch: 18 }, { wch: 22 }, { wch: 24 },
+        { wch: 8 }, { wch: 12 }, { wch: 12 }, { wch: 12 },
+      ];
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, 'Compras');
+      XLSX.writeFile(wb, `compras_${dateFilter}_${new Date().toISOString().split('T')[0]}.xlsx`);
+      toast.success('Reporte exportado exitosamente');
+    } catch (error) {
+      toast.error('Error al exportar el reporte');
+    }
   };
 
-  const getDailyData = (data) => {
-    const byDay = {};
-    data.forEach(item => {
-      const d = new Date(item.fecha);
-      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-      const label = `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`;
-      if (byDay[key]) {
-        byDay[key].total += item.total;
-        byDay[key].count++;
-      } else {
-        byDay[key] = { fecha: label, total: item.total, count: 1, key };
-      }
-    });
-    return Object.values(byDay).sort((a, b) => a.key.localeCompare(b.key));
-  };
-
-  const getTopProveedores = (data) => {
-    const byProv = {};
-    data.forEach(c => {
-      const nombre = getProveedorName(c.proveedor_id);
-      if (byProv[nombre]) {
-        byProv[nombre] += c.total;
-      } else {
-        byProv[nombre] = c.total;
-      }
-    });
-    return Object.entries(byProv)
-      .map(([nombre, total]) => ({ nombre, total: parseFloat(total.toFixed(2)) }))
-      .sort((a, b) => b.total - a.total)
-      .slice(0, 6);
-  };
-
-  const filteredCompras = loading ? [] : getFilteredCompras();
-  const { sortedItems: sortedCompras, sortConfig, requestSort } = useSortableData(filteredCompras, { key: 'created_at', direction: 'desc' }, 'desc');
-
-  if (loading) {
-    return (
-      <div className="p-6">
-        <div className="flex items-center justify-center h-64">
-          <div className="spinner w-8 h-8"></div>
-        </div>
-      </div>
-    );
-  }
-  const stats = calculateStats(filteredCompras);
-  const dailyData = getDailyData(filteredCompras);
-  const topProveedores = getTopProveedores(filteredCompras);
+  const { sortedItems: sortedCompras, sortConfig, requestSort } = useSortableData(items);
+  const totalPages = Math.ceil(total / itemsPerPage);
 
   return (
     <PurchasesReportView
-      filteredCompras={sortedCompras}
+      loading={initialLoad}
+      refreshing={loading}
+      pagedCompras={sortedCompras}
       sortConfig={sortConfig}
       requestSort={requestSort}
       stats={stats}
@@ -367,16 +360,21 @@ const PurchasesReport = () => {
       branches={branches}
       proveedores={proveedores}
       dateFilter={dateFilter}
-      setDateFilter={setDateFilter}
+      setDateFilter={(val) => { setDateFilter(val); setPage(1); }}
       branchFilter={branchFilter}
-      setBranchFilter={setBranchFilter}
+      setBranchFilter={(val) => { setBranchFilter(val); setPage(1); }}
       proveedorFilter={proveedorFilter}
-      setProveedorFilter={setProveedorFilter}
+      setProveedorFilter={(val) => { setProveedorFilter(val); setPage(1); }}
       customDateFrom={customDateFrom}
-      setCustomDateFrom={setCustomDateFrom}
+      setCustomDateFrom={(val) => { setCustomDateFrom(val); setPage(1); }}
       customDateTo={customDateTo}
-      setCustomDateTo={setCustomDateTo}
+      setCustomDateTo={(val) => { setCustomDateTo(val); setPage(1); }}
       onResetFilters={resetFilters}
+      page={page}
+      totalPages={totalPages}
+      totalCount={total}
+      itemsPerPage={itemsPerPage}
+      onSetPage={setPage}
       generatingPdf={generatingPdf}
       handleExportPDF={handleExportPDF}
       exportToXLSX={exportToXLSX}

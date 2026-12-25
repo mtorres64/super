@@ -35,6 +35,7 @@ const DATE_FILTER_OPTIONS = [
 ];
 
 const ProductsSoldReportView = ({
+  refreshing,
   pagedItems,
   sortedItems,
   sortConfig,
@@ -304,7 +305,12 @@ const ProductsSoldReportView = ({
 
       {/* KPIs */}
       <div className="dashboard-grid mb-6">
-        <div className="stat-card">
+        <div className="stat-card relative">
+          {refreshing && (
+            <div className="absolute inset-0 bg-white/60 flex items-center justify-center z-10 rounded-[inherit]">
+              <div className="spinner w-6 h-6"></div>
+            </div>
+          )}
           <div className="stat-header">
             <div className="stat-title">Productos Distintos</div>
             <div className="stat-icon"><Package className="w-6 h-6" /></div>
@@ -313,7 +319,12 @@ const ProductsSoldReportView = ({
           <p className="text-sm text-gray-500 mt-2">Referencias vendidas</p>
         </div>
 
-        <div className="stat-card">
+        <div className="stat-card relative">
+          {refreshing && (
+            <div className="absolute inset-0 bg-white/60 flex items-center justify-center z-10 rounded-[inherit]">
+              <div className="spinner w-6 h-6"></div>
+            </div>
+          )}
           <div className="stat-header">
             <div className="stat-title">Total Unidades</div>
             <div className="stat-icon"><Hash className="w-6 h-6" /></div>
@@ -322,7 +333,12 @@ const ProductsSoldReportView = ({
           <p className="text-sm text-gray-500 mt-2">Unidades vendidas</p>
         </div>
 
-        <div className="stat-card">
+        <div className="stat-card relative">
+          {refreshing && (
+            <div className="absolute inset-0 bg-white/60 flex items-center justify-center z-10 rounded-[inherit]">
+              <div className="spinner w-6 h-6"></div>
+            </div>
+          )}
           <div className="stat-header">
             <div className="stat-title">Total Recaudado</div>
             <div className="stat-icon"><DollarSign className="w-6 h-6" /></div>
@@ -334,7 +350,12 @@ const ProductsSoldReportView = ({
 
       {/* Gráfico top 10 */}
       {topProductos.length > 0 && (
-        <div className="bg-white rounded-2xl shadow p-6 mb-6">
+        <div className="bg-white rounded-2xl shadow p-6 mb-6 relative">
+          {refreshing && (
+            <div className="absolute inset-0 bg-white/60 flex items-center justify-center z-10 rounded-2xl">
+              <div className="spinner w-6 h-6"></div>
+            </div>
+          )}
           <h3 className="text-lg font-semibold text-gray-900 mb-4">Top 10 — Más vendidos (unidades)</h3>
           <ResponsiveContainer width="100%" height={260}>
             <BarChart
@@ -353,7 +374,12 @@ const ProductsSoldReportView = ({
       )}
 
       {/* Tabla */}
-      <div className="table-container">
+      <div className="table-container relative">
+        {refreshing && (
+          <div className="absolute inset-0 bg-white/60 flex items-start justify-center pt-24 z-10 rounded-lg">
+            <div className="spinner w-8 h-8"></div>
+          </div>
+        )}
         <div className="flex justify-between items-center p-4 border-b border-gray-200">
           <h3 className="text-lg font-semibold text-gray-900">
             Detalle por Producto ({sortedItems.length})

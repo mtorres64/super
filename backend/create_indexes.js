@@ -47,6 +47,10 @@ idx("sales", { id: 1 }, { unique: true });
 idx("sale_returns", { sale_id: 1, empresa_id: 1 });
 idx("sale_returns", { empresa_id: 1 });
 
+// ── Notas de crédito ─────────────────────────────────────────────────────────
+idx("credit_notes", { sale_id: 1, empresa_id: 1 });
+idx("credit_notes", { empresa_id: 1 });
+
 // ── Usuarios ─────────────────────────────────────────────────────────────────
 idx("users", { email: 1 }, { unique: true });
 idx("users", { empresa_id: 1 });
